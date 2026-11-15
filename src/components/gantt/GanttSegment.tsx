@@ -10,7 +10,7 @@ export const GanttSegment = memo(function GanttSegment({ segment, x, width, acti
 }) {
   const label = `${segment.processId ?? 'IDLE'} · ${segment.startTime}–${segment.endTime} · duration ${segment.duration}`
   return <g role="button" tabIndex={0} className={`gantt-segment ${active ? 'active-segment' : ''} ${selected ? 'selected-segment' : ''} ${processSelected ? 'process-selected-segment' : ''}`}
-    aria-label={label} aria-pressed={selected} data-gantt-segment={segment.index} data-source-interval={segment.sourceIndex} data-process={segment.processId ?? 'IDLE'} data-start={segment.startTime} data-end={segment.endTime}
+    aria-label={label} aria-pressed={selected} data-gantt-segment={segment.index} data-source-interval={segment.sourceIndex} data-segment-id={segment.segmentId} data-dispatch-id={segment.dispatchId ?? undefined} data-boundary-reason={segment.boundaryReason} data-process={segment.processId ?? 'IDLE'} data-start={segment.startTime} data-end={segment.endTime}
     onPointerMove={event => { if (event.pointerType !== 'touch') onInspect(segment.index) }} onFocus={() => onInspect(segment.index)} onClick={() => onInspect(segment.index)}
     onKeyDown={event => {
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onInspect(segment.index) }

@@ -1,4 +1,4 @@
-import type { GanttSegment, SchedulingConfig, SchedulingEventType, SchedulingProcess, SchedulingResult } from '../types/scheduling'
+import type { ExecutionBoundaryReason, GanttSegment, SchedulingConfig, SchedulingEventType, SchedulingProcess, SchedulingResult } from '../types/scheduling'
 import type { InternalSegment, RuntimeProcess, SimulationPlan } from './policy'
 import { byArrival, orderedReady } from './policy'
 import { EventLog } from './events'
@@ -6,11 +6,18 @@ import { DEFAULT_LIMITS } from './limits'
 import { SchedulingLimitError } from './errors'
 import { calculateMetrics } from '../utils/metrics'
 
+const endingBoundaryReasons: Partial<Record<SchedulingEventType, ExecutionBoundaryReason>> = {
+  'process-completed': 'completion', 'process-preempted': 'preemption',
+  'quantum-expired': 'quantum-expired', 'cpu-budget-exhausted': 'cpu-budget-exhausted',
+}
+
 function future(time: number, duration: number) {
   return Number.isSafeInteger(time + duration) ? time + duration : Infinity
 }
 function publicSegment(segment: InternalSegment): GanttSegment {
   return {
+    segmentId: segment.segmentId, dispatchId: segment.isIdle ? null : segment.dispatch,
+    ...(segment.boundaryReason ? { boundaryReason: segment.boundaryReason } : {}),
     processId: segment.processId, startTime: segment.startTime, endTime: segment.endTime,
     duration: segment.duration, isIdle: segment.isIdle,
     ...(segment.queueLevel === undefined ? {} : { queueLevel: segment.queueLevel }),
@@ -44,8 +51,22 @@ export function simulate(processes: SchedulingProcess[], config: SchedulingConfi
   let wasIdle = false
   const includeLevels = config.algorithm === 'MLQ' || config.algorithm === 'MLFQ'
 
-  const emit = (type: SchedulingEventType, process: RuntimeProcess | undefined, explanation: string) =>
+  const closeBoundary = (reason: ExecutionBoundaryReason, processId?: string) => {
+    const previous = segments.at(-1)
+    if (!previous || previous.endTime !== time || (processId !== undefined && previous.processId !== processId)) return
+    previous.boundaryReason = reason
+    if (previous.processId !== null) byId.get(previous.processId)!.executionHistory.at(-1)!.boundaryReason = reason
+  }
+  const emit = (type: SchedulingEventType, process: RuntimeProcess | undefined, explanation: string) => {
+    // A new candidate can end a decision slice without ending the dispatch.
+    // Only the active queue's preemptive policies re-evaluate its ready arrivals.
+    if ((type === 'process-arrived' || type === 'process-promoted') && running && process?.currentQueueLevel === running.currentQueueLevel) {
+      const policy = queueByLevel.get(running.currentQueueLevel)!.policy.algorithm
+      if (policy === 'SRTF' || policy === 'PP') closeBoundary(type === 'process-arrived' ? 'arrival-recheck' : 'priority-recheck', running.input.id)
+    }
+    if (endingBoundaryReasons[type]) closeBoundary(endingBoundaryReasons[type], process?.input.id)
     log.emit(time, type, process?.input.id, explanation, states, plan.queues, running)
+  }
   const enqueue = (process: RuntimeProcess, front = false) => {
     process.readySince = time
     const ready = queueByLevel.get(process.currentQueueLevel)!.ready
@@ -100,6 +121,7 @@ export function simulate(processes: SchedulingProcess[], config: SchedulingConfi
   }
   const append = (process: RuntimeProcess | null, endTime: number) => {
     const slice: InternalSegment = {
+      segmentId: `segment-${segments.length}`,
       processId: process?.input.id ?? null, startTime: time, endTime,
       duration: endTime - time, isIdle: process === null,
       ...(process && includeLevels ? { queueLevel: process.currentQueueLevel } : {}),
@@ -107,7 +129,7 @@ export function simulate(processes: SchedulingProcess[], config: SchedulingConfi
     }
     const add = (target: InternalSegment[]) => {
       const previous = target.at(-1)
-      if (previous && previous.dispatch === slice.dispatch && previous.processId === slice.processId && previous.queueLevel === slice.queueLevel && previous.endTime === time) {
+      if (previous && !previous.boundaryReason && previous.dispatch === slice.dispatch && previous.processId === slice.processId && previous.queueLevel === slice.queueLevel && previous.endTime === time) {
         previous.endTime = endTime
         previous.duration += slice.duration
       } else {
@@ -194,6 +216,7 @@ export function simulate(processes: SchedulingProcess[], config: SchedulingConfi
     if (!running) {
       const queue = plan.queues.find(item => item.ready.length > 0)
       if (queue) {
+        if (segments.at(-1)?.isIdle) closeBoundary('idle-end')
         running = orderedReady(queue)[0]
         removeReady(running)
         const first = running.firstStartTime === null

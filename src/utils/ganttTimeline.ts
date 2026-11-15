@@ -4,7 +4,7 @@ import type { SegmentDetails } from './simulationView'
 
 export const SEGMENT_WINDOW_SIZE = 2048
 export const MIN_SEGMENT_PIXELS = 64
-export type ExecutionSegment = SegmentDetails & { sourceIndex: number }
+export type ExecutionSegment = SegmentDetails & { sourceIndex: number; segmentId: string }
 
 /** Decimal subtraction without cumulative floating-point additions or endpoint rounding. */
 function difference(end: number, start: number) {
@@ -35,10 +35,10 @@ export function executionTimeline(result: SchedulingResult) {
   const count = sources.length
   const at = (index: number): ExecutionSegment | undefined => {
     if (!Number.isSafeInteger(index) || index < 0 || index >= count) return undefined
-    return { ...sources[index], index, sourceIndex: sources[index].index }
+    return { ...sources[index], index, sourceIndex: sources[index].index, segmentId: sources[index].segmentId ?? `segment-${sources[index].index}` }
   }
   const indexAtTime = (time: number) => count ? Math.max(0, lastIndexAtOrBefore(sources, time, source => source.startTime)) : -1
-  const slice = (start: number, end: number) => sources.slice(Math.max(0, start), Math.min(count, end)).map((source, offset) => ({ ...source, sourceIndex: source.index, index: Math.max(0, start) + offset }))
+  const slice = (start: number, end: number) => sources.slice(Math.max(0, start), Math.min(count, end)).map((source, offset) => ({ ...source, sourceIndex: source.index, index: Math.max(0, start) + offset, segmentId: source.segmentId ?? `segment-${source.index}` }))
   // Bound count and duration ratios without cutting a real execution slice.
   const windows = segmentRanges(sources, SEGMENT_WINDOW_SIZE, 3000)
   const pageAtIndex = (index: number) => Math.max(0, lastIndexAtOrBefore(windows, index, window => window.first))

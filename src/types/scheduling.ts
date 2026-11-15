@@ -38,7 +38,14 @@ export type SchedulingConfig =
     priorityPromotions?: readonly PriorityPromotion[]
   })
 
+export type ExecutionBoundaryReason = 'arrival-recheck' | 'priority-recheck' | 'preemption' | 'completion' | 'quantum-expired' | 'cpu-budget-exhausted' | 'idle-end'
+
 export interface GanttSegment {
+  /** Trace identity; optional for older saved results and renderer-only fixtures. */
+  segmentId?: string
+  dispatchId?: number | null
+  /** Scheduling event that ends this interval, including a decision to keep running. */
+  boundaryReason?: ExecutionBoundaryReason
   processId: string | null
   startTime: number
   endTime: number

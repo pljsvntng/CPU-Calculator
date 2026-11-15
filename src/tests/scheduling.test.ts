@@ -135,16 +135,18 @@ describe('independently verified schedules', () => {
   })
   it('SRTF retains the current process on equal remaining time', () => {
     const result = checked(workload([0, 1], [3, 2]), { algorithm: 'SRTF' })
-    expect(slices(result)).toEqual([['P1', 0, 3], ['P2', 3, 5]])
+    expect(slices(result)).toEqual([['P1', 0, 1], ['P1', 1, 3], ['P2', 3, 5]])
+    expect(result.segments[0].dispatchId).toBe(result.segments[1].dispatchId)
     expect(result.events.filter(e => e.type === 'process-preempted')).toHaveLength(0)
   })
   it('PP retains the current process on equal priority', () => {
     const result = checked(workload([0, 1], [3, 1], [2, 2]), { algorithm: 'PP' })
-    expect(slices(result)).toEqual([['P1', 0, 3], ['P2', 3, 4]])
+    expect(slices(result)).toEqual([['P1', 0, 1], ['P1', 1, 3], ['P2', 3, 4]])
+    expect(result.events.filter(e => e.type === 'process-preempted')).toHaveLength(0)
   })
   it('PP applies configurable priority direction to preemption as well as selection', () => {
     const result = checked(workload([0, 1, 2], [5, 2, 1], [1, 3, 2]), { algorithm: 'PP', priorityDirection: 'higher-first' })
-    expect(slices(result)).toEqual([['P1', 0, 1], ['P2', 1, 3], ['P3', 3, 4], ['P1', 4, 8]])
+    expect(slices(result)).toEqual([['P1', 0, 1], ['P2', 1, 2], ['P2', 2, 3], ['P3', 3, 4], ['P1', 4, 8]])
   })
   it('RR admits quantum-boundary arrivals before requeuing the current process', () => {
     const result = checked(workload([0, 2, 1], [4, 1, 1]), { algorithm: 'RR', quantum: 2 })

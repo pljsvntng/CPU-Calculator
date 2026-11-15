@@ -1,4 +1,4 @@
-import type { QueueAlgorithm } from '../types/scheduling'
+import type { ExecutionBoundaryReason, QueueAlgorithm } from '../types/scheduling'
 import type { SchedulingProcess } from '../types/scheduling'
 
 export interface RuntimeProcess {
@@ -17,6 +17,8 @@ export interface RuntimeProcess {
   executionHistory: InternalSegment[]
 }
 export interface InternalSegment {
+  segmentId: string
+  boundaryReason?: ExecutionBoundaryReason
   processId: string | null
   startTime: number
   endTime: number

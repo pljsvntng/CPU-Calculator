@@ -68,11 +68,12 @@ describe('original execution-slice visualization', () => {
     expect(result.events.filter(e => e.type === 'process-selected')).toHaveLength(3)
   })
 
-  it('keeps preemptive priority dispatch boundaries and ignores arrivals that do not preempt', () => {
+  it('keeps preemptive priority dispatch boundaries and arrival decisions that retain the running process', () => {
     const result = schedule([{ id: 'P1', arrivalTime: 0, burstTime: 8, priority: 3, originalInputOrder: 0 }, { id: 'P2', arrivalTime: 2, burstTime: 2, priority: 1, originalInputOrder: 1 }], { algorithm: 'PP' })
     expect(cells(result).map(s => [s.processId, s.startTime, s.endTime])).toEqual([['P1', 0, 2], ['P2', 2, 4], ['P1', 4, 10]])
     const uninterrupted = schedule([{ id: 'P1', arrivalTime: 0, burstTime: 4, originalInputOrder: 0 }, { id: 'P2', arrivalTime: 1, burstTime: 8, originalInputOrder: 1 }], { algorithm: 'SRTF' })
-    expect(cells(uninterrupted).map(s => [s.startTime, s.endTime])).toEqual([[0, 4], [4, 12]])
+    expect(cells(uninterrupted).map(s => [s.startTime, s.endTime])).toEqual([[0, 1], [1, 4], [4, 12]])
+    expect(uninterrupted.segments[0].dispatchId).toBe(uninterrupted.segments[1].dispatchId)
   })
 
   it('preserves idle intervals and exact fractional boundaries without inserting integer ticks', () => {
