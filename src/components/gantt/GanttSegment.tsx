@@ -1,10 +1,10 @@
 import { CrewAvatar } from '../CrewAvatar'
 import { GANTT_Y } from '../../utils/ganttScale'
 import { processColor, processColorIndex } from '../../utils/simulationView'
-import type { UnitSegment } from '../../utils/ganttUnits'
+import type { ExecutionSegment } from '../../utils/ganttTimeline'
 
 export const GanttSegment = memo(function GanttSegment({ segment, x, width, active, selected, processSelected = false, onInspect, onMove }: {
-  segment: UnitSegment; x: number; width: number; active: boolean; selected: boolean
+  segment: ExecutionSegment; x: number; width: number; active: boolean; selected: boolean
   processSelected?: boolean
   onInspect: (index: number) => void; onMove: (index: number, focus?: boolean) => void
 }) {

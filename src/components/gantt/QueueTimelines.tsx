@@ -28,7 +28,7 @@ export function QueueTimelines({ result, visible, width, x, times, scrollLeft, a
             {blockWidth > 38 && <text x={left + blockWidth / 2} y={98} textAnchor="middle" fill={active ? '#101827' : '#a4b1c5'} fontSize={12} fontFamily="monospace">{active ? segment.processId : segment.isIdle ? 'IDLE' : blockWidth > 110 ? 'INACTIVE' : '—'}</text>}
           </g>
         })}
-        <GanttTimeAxis times={times} x={x} visibleFrom={scrollLeft} visibleTo={scrollLeft + available} />
+        <GanttTimeAxis times={times} x={x} blockBottom={124} />
         <line x1={x(time)} x2={x(time)} y1={50} y2={145} stroke="#facc15" strokeWidth={2} pointerEvents="none" />
       </svg>
     </section>)}
