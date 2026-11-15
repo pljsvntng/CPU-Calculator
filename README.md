@@ -15,7 +15,8 @@ One verified scheduling engine supplies the calculator, learning examples, pract
 - Complete ET/CT, TT/TAT, WT and RT tables; exact substituted formulas and averages; CPU busy/idle time, utilization, throughput and makespan.
 - Proportional Gantt charts, idle periods, stable process identities, zoom, fit, expanded view, event playback, synchronized explanations and real PNG/SVG downloads.
 - Eight Academy lessons, worked solutions, 16 study questions, seeded practice at three difficulty levels, editable answer timelines, scoring, progressive hints, retries and solution review.
-- Comparisons of 2–8 policies on shared process inputs; six performance charts, sortable metrics, deterministic insights and all goal-specific ties.
+- Compare all eight policies by default or select 2–8, using one shared workload and independent form/advanced settings; every policy has an interactive execution-slice Gantt chart and complete process calculations.
+- Sortable summary metrics, per-process comparisons, unrounded matching-result classifications, selectable performance charts, calculated explanations and all metric-specific ties.
 - PDF reports, input/result/comparison CSV, validated JSON import/export, saved missions with search/filter/sort/rename/duplicate/delete and fresh recalculation on load.
 - Browser-local learning progress and achievements; confirmed reset/import/deletion; light/dark themes, responsive layouts, keyboard focus and reduced-motion styles.
 
@@ -55,7 +56,7 @@ Arrival time and original input order break dispatch ties. Equal running priorit
 
 Lecture examples are input transcriptions; results are computed. Page 19 P3 priority is **1**, corrected during Phase 6 after the earlier transcription of 2. Queue examples require explicit assumptions: page 24 MLQ uses NPP/SRTF with strict interqueue preemption; page 25 uses PP/SJF with deferred preemption; pages 27–28 MLFQ use deferred preemption to reproduce the printed turns. Page 28 uses written quanta 1/2 and explains its conflicting small row labels. No scheduling policy was changed to force agreement with an ambiguous reference.
 
-Detailed rules and independent verification: [engine audit](docs/phase-2-engine.md), [calculator](docs/phase-3-calculator.md), [Gantt/playback](docs/phase-4-visualization.md), [formulas](docs/phase-5-solutions.md), [Academy/practice](docs/phase-6-academy.md), [comparison/archive](docs/phase-7-analytics.md), [final readiness audit](docs/phase-8-readiness.md).
+Detailed rules and independent verification: [engine audit](docs/phase-2-engine.md), [calculator](docs/phase-3-calculator.md), [Gantt/playback](docs/phase-4-visualization.md), [formulas](docs/phase-5-solutions.md), [Academy/practice](docs/phase-6-academy.md), [comparison/archive](docs/phase-7-analytics.md), [complete comparison enhancement](docs/comparison-enhancement.md), [final readiness audit](docs/phase-8-readiness.md).
 
 ## Storage, safety and limits
 
@@ -64,7 +65,7 @@ Detailed rules and independent verification: [engine audit](docs/phase-2-engine.
 - Practice grading is a client-side study aid, not a secure examination system. Integer answers are exact; advanced averages/percentages accept ±0.00005. Inaccurate fractional spellings that round to integers receive no credit.
 - JSON imports are capped at 250 KB and validated before confirmed replacement. Editable imports support version 1, P-number IDs up to P1000000, canonical row order and calculator-supported configuration. Scheduled promotions/custom engine limits are rejected explicitly.
 - The archive supports 100 validated input-only records. Loading always recalculates; stored output is never trusted. Corrupt storage is preserved until an explicit recovery action.
-- PDF reports support eight results and at most 2,000 total intervals. For larger schedules use CSV/SVG. Full educational reports can be lengthy. Comparison overview strips above 2,000 intervals defer to the full interactive inspector instead of mounting thousands of extra SVG nodes.
+- PDF reports support eight results and at most 2,000 total intervals. SVG/PNG charts support up to 20,000 intervals; PNGs also have a pixel limit. Full educational reports can be lengthy. Interactive comparison charts use bounded windows for dense schedules while retaining original execution slices.
 - Active calculator/practice state survives navigation but resets on reload. Comparison state resets when leaving its route. Saved records persist when local storage is available.
 - CSV protects spreadsheet formula prefixes. SVG text is escaped. No backend, external analytics or LLM service is used. A rendering recovery screen reloads the workspace without clearing saved records.
 

@@ -9,12 +9,12 @@ import { blankProcess, MAX_CREW, needsProcessPriority } from '../utils/calculato
 import type { FormErrors } from '../utils/calculator'
 import type { CalculatorDraft, ProcessInput } from '../types'
 
-export function ProcessEditor({ draft, errors, onChange, metadataMode = false }: {
-  draft: CalculatorDraft; errors: FormErrors; onChange: (draft: CalculatorDraft) => void; metadataMode?: boolean
+export function ProcessEditor({ draft, errors, onChange, metadataMode = false, showPriority, showQueues }: {
+  draft: CalculatorDraft; errors: FormErrors; onChange: (draft: CalculatorDraft) => void; metadataMode?: boolean; showPriority?: boolean; showQueues?: boolean
 }) {
   const [undo, setUndo] = useState<{ processes: ProcessInput[]; nextProcessId: number } | null>(null)
-  const needsPriority = metadataMode || needsProcessPriority(draft)
-  const needsQueue = metadataMode || draft.algorithm === 'MLQ' || draft.algorithm === 'MLFQ'
+  const needsPriority = showPriority ?? (metadataMode || needsProcessPriority(draft))
+  const needsQueue = showQueues ?? (metadataMode || draft.algorithm === 'MLQ' || draft.algorithm === 'MLFQ')
   const queues = metadataMode ? Array.from({length:8}, (_,i)=>({level:i+1,policy:'metadata'})) : draft.algorithm === 'MLQ' ? draft.mlqQueues : draft.mlfqLevels
   const update = (id: number, field: 'arrival' | 'burst' | 'priority' | 'queue', value: string) => {
     onChange({ ...draft, processes: draft.processes.map(process => process.id === id ? { ...process, [field]: value } : process) })
@@ -36,7 +36,7 @@ export function ProcessEditor({ draft, errors, onChange, metadataMode = false }:
           {needsPriority && <td data-label="Priority">{metadataMode || needsProcessPriority(draft, process) ? <NumberField id={`priority-${process.id}`} label={`P${process.id} priority`} value={process.priority} hiddenLabel error={errors[`process.${process.id}.priority`]} onChange={value => update(process.id, 'priority', value)} /> : <span className="not-required">Not required by this queue</span>}</td>}
           {needsQueue && <td data-label={draft.algorithm === 'MLFQ' ? 'Initial queue' : 'Queue assignment'}><label className="sr-only" htmlFor={`queue-${process.id}`}>P{process.id} queue assignment</label><select id={`queue-${process.id}`} value={process.queue} onChange={event => update(process.id, 'queue', event.target.value)} aria-invalid={!!errors[`process.${process.id}.queue`]} aria-describedby={errors[`process.${process.id}.queue`] ? `queue-${process.id}-error` : undefined}>
             {!queues.some(q => String(q.level) === process.queue) && <option value={process.queue}>Invalid queue {process.queue || '(empty)'}</option>}
-            {queues.map(queue => <option key={queue.level} value={queue.level}>Queue {queue.level} · {queue.policy}</option>)}
+            {queues.map(queue => <option key={queue.level} value={queue.level}>Queue {queue.level}{metadataMode ? '' : ` · ${queue.policy}`}</option>)}
           </select>{errors[`process.${process.id}.queue`] && <span className="field-error" id={`queue-${process.id}-error`}>{errors[`process.${process.id}.queue`]}</span>}</td>}
           <td><button type="button" className="button remove-button" aria-label={`Remove process P${process.id}`} title={`Remove process P${process.id}`} onClick={() => replace(draft.processes.filter(p => p.id !== process.id), draft.nextProcessId, `P${process.id} removed`)}><Trash2 size={14} aria-hidden="true" /><span>REMOVE</span></button></td>
         </tr>)}</tbody>

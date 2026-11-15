@@ -3,9 +3,9 @@ import { GANTT_Y } from '../../utils/ganttScale'
 import { processColor, processColorIndex } from '../../utils/simulationView'
 import type { ExecutionSegment } from '../../utils/ganttTimeline'
 
-export const GanttSegment = memo(function GanttSegment({ segment, x, width, active, selected, processSelected = false, onInspect, onMove }: {
+export const GanttSegment = memo(function GanttSegment({ segment, x, width, active, selected, processSelected = false, idlePatternId, onInspect, onMove }: {
   segment: ExecutionSegment; x: number; width: number; active: boolean; selected: boolean
-  processSelected?: boolean
+  processSelected?: boolean; idlePatternId: string
   onInspect: (index: number) => void; onMove: (index: number, focus?: boolean) => void
 }) {
   const label = `${segment.processId ?? 'IDLE'} · ${segment.startTime}–${segment.endTime} · duration ${segment.duration}`
@@ -18,7 +18,7 @@ export const GanttSegment = memo(function GanttSegment({ segment, x, width, acti
     }}>
     <title>{label}. {segment.isIdle ? 'No process ready.' : `Remaining after interval: ${segment.remainingAfter}.${segment.queueLevel ? ` Queue ${segment.queueLevel}.` : ''}`} Focus or tap to inspect.</title>
     <rect className="segment-block" x={x} y={GANTT_Y} width={width} height={70} fill={segment.isIdle ? '#68758a' : processColor(segment.processId!).value} stroke="#0b1220" strokeWidth={1} />
-    {segment.isIdle && <rect x={x} y={GANTT_Y} width={width} height={70} fill="url(#gantt-idle-pattern)" pointerEvents="none" />}
+    {segment.isIdle && <rect x={x} y={GANTT_Y} width={width} height={70} fill={`url(#${idlePatternId})`} pointerEvents="none" />}
     {width >= 36 && <g pointerEvents="none"><rect x={x + width / 2 - Math.min(33, width / 2 - 3)} y={GANTT_Y + 23} width={Math.min(66, width - 6)} height={24} rx={3} fill="#f8fafc" />
       <text x={x + width / 2} y={GANTT_Y + 39} textAnchor="middle" fontFamily="monospace" fontSize={12} fontWeight={700} fill="#0f172a">{segment.processId ?? 'IDLE'}</text></g>}
     {width >= 144 && segment.processId && <g transform={`translate(${x + 11},${GANTT_Y + 19})`} pointerEvents="none"><CrewAvatar processId={processColorIndex(segment.processId)} size={26} /></g>}

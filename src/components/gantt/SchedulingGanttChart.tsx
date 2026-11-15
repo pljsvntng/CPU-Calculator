@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChartNoAxesGantt, ChevronLeft, ChevronRight } from 'lucide-react'
 import type { SchedulingResult } from '../../types/scheduling'
 import { algorithms } from '../../data/algorithms'
@@ -32,6 +32,7 @@ function StandaloneTimeline({ result, outdated }: { result: SchedulingResult; ou
 }
 
 function TimelineWorkspace({ result, outdated, playback, selectedProcessId }: { result: SchedulingResult; outdated: boolean; playback: SimulationPlayback; selectedProcessId?: string | null }) {
+  const patternId = useId()
   const root = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const fullscreenButton = useRef<HTMLElement | null>(null)
@@ -149,10 +150,10 @@ function TimelineWorkspace({ result, outdated, playback, selectedProcessId }: { 
       <div className="gantt-scroll" ref={scroller} tabIndex={0} role="region" aria-label="Execution timeline, scroll horizontally to explore" onScroll={event => setScrollLeft(event.currentTarget.scrollLeft)}>
         <svg className="scheduling-gantt-svg" width={width} height={GANTT_HEIGHT} viewBox={`0 0 ${width} ${GANTT_HEIGHT}`} role="group" aria-label={`${result.algorithm} Gantt chart`}>
           <title>{result.algorithm} CPU execution timeline</title><desc>Original execution slices from time {bounds.startTime} to {bounds.endTime} on the unchanged CPU timeline. Focus or tap a block to inspect it. Use the interval navigator to reach every block in long schedules.</desc>
-          <defs><pattern id="gantt-idle-pattern" width={8} height={8} patternUnits="userSpaceOnUse"><path d="M-2 2L2-2M0 8L8 0M6 10L10 6" stroke="#cbd5e1" strokeWidth={1} opacity={0.25} /></pattern></defs>
+          <defs><pattern id={patternId} width={8} height={8} patternUnits="userSpaceOnUse"><path d="M-2 2L2-2M0 8L8 0M6 10L10 6" stroke="#cbd5e1" strokeWidth={1} opacity={0.25} /></pattern></defs>
           <rect width={width} height={GANTT_HEIGHT} fill="#101827" />
           <text x={scrollLeft + 20} y={30} fill="#bcc9db" fontFamily="monospace" fontSize={11}>CPU / {outdated ? 'PREVIOUS RESULT' : playback.playing ? 'PLAYING' : 'INSPECTION'} · ONE SHARED TIME SCALE</text>
-          {visible.map(segment => <GanttSegment key={segment.segmentId ?? segment.index} segment={segment} x={scale.x(segment.startTime)} width={scale.durationWidth(segment.duration)} active={view.activeIndex === segment.sourceIndex && playback.time >= segment.startTime && playback.time < segment.endTime} selected={selected === segment.index} processSelected={!!selectedProcessId && segment.processId === selectedProcessId} onInspect={inspect} onMove={move} />)}
+          {visible.map(segment => <GanttSegment key={segment.segmentId ?? segment.index} segment={segment} x={scale.x(segment.startTime)} width={scale.durationWidth(segment.duration)} active={view.activeIndex === segment.sourceIndex && playback.time >= segment.startTime && playback.time < segment.endTime} selected={selected === segment.index} idlePatternId={patternId} processSelected={!!selectedProcessId && segment.processId === selectedProcessId} onInspect={inspect} onMove={move} />)}
           <GanttTimeAxis times={times} x={scale.x} />
           <g aria-label={`Playhead at ${playback.time}`} pointerEvents="none"><line x1={scale.x(playback.time)} x2={scale.x(playback.time)} y1={GANTT_Y - 20} y2={GANTT_Y + 78} stroke="#facc15" strokeWidth={2} /><path d={`M${scale.x(playback.time) - 5} ${GANTT_Y - 23}h10l-5 8Z`} fill="#facc15" /></g>
           <text x={scrollLeft + 20} y={215} fill="#bcc9db" fontFamily="monospace" fontSize={10}>TIME / CPU units · one block per execution slice · swipe to explore</text>

@@ -1,51 +1,141 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-
 import type { AlgorithmId, CalculatorDraft } from '../types'
 import type { CalculatorController } from '../hooks/useCalculator'
 import { algorithms } from '../data/algorithms'
 import { lectureInputExamples } from '../data/lectureExamples'
-import { createCalculatorDraft, draftFromRequest } from '../utils/calculator'
+import { applyConfiguration, createCalculatorDraft, draftFromRequest, prepareConfiguration, type FormErrors } from '../utils/calculator'
 import { PageIntro } from '../components/ui'
 import { ProcessEditor } from '../components/ProcessEditor'
-import { compareAlgorithms, comparisonMetrics, comparisonWinners, comparisonInsights, type ComparisonEntry, type ComparisonMetric } from '../utils/comparisonEngine'
+import { SchedulingSettings } from '../components/SchedulingSettings'
+import { compareAlgorithms, comparisonMetrics, comparisonWinners, formatComparisonValue, prepareComparisonProcesses, type ComparisonEntry, type ComparisonMetric } from '../utils/comparisonEngine'
 import { comparisonCsv } from '../utils/csvExport'
 import { downloadBlob } from '../utils/ganttExport'
-
 import { SchedulingGanttChart } from '../components/gantt/SchedulingGanttChart'
-import { ComparisonOverview } from '../components/comparison/ComparisonOverview'
+import { ComparisonProcessResults, PerProcessComparison } from '../components/comparison/ComparisonProcessResults'
+import { ComparisonAnalysis } from '../components/comparison/ComparisonAnalysis'
 import { generatePracticeProblem } from '../utils/practiceGenerator'
 const PerformanceCharts = lazy(() => import('../components/comparison/PerformanceCharts'))
-export function AlgorithmComparison({ calculator }: { calculator: CalculatorController }) {
-  const [draft, setDraft] = useState<CalculatorDraft>(() => ({ ...createCalculatorDraft(), algorithm:'MLQ' })), [selected, setSelected] = useState<AlgorithmId[]>(['FCFS','SJF']), [configs, setConfigs] = useState<Record<string,string>>({ FCFS:'{"algorithm":"FCFS"}', SJF:'{"algorithm":"SJF"}' }), [entries, setEntries] = useState<ComparisonEntry[]>([]), [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false), [error, setError] = useState(''), [goal, setGoal] = useState<ComparisonMetric>('averageWaitingTime'), [sort, setSort] = useState<ComparisonMetric>('averageWaitingTime'), [reverse, setReverse] = useState(false), [inspect, setInspect] = useState<AlgorithmId>('FCFS'), [page, setPage] = useState('6'), [copy, setCopy] = useState('')
-  const active = useRef<AbortController | null>(null)
-  useEffect(() => () => active.current?.abort(), [])
-  const invalidate = () => { active.current?.abort(); setBusy(false); setDirty(true); setCopy('') }
-  const change = (value: CalculatorDraft) => { invalidate(); setDraft(value) }
-  const results = useMemo(() => entries.flatMap(e => e.result ? [e.result] : []), [entries]), winners = comparisonWinners(results, goal)
-  const run = async () => {
-    active.current?.abort(); const controller = new AbortController(); active.current = controller; setBusy(true); setError('')
-    try {
-      // Parse only the shared input columns; policy validation occurs independently for every selected algorithm.
-      const numeric = (raw: string, label: string, minimum: number) => { if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) < minimum) throw new Error(`${label} must be a safe integer >= ${minimum}.`); return Number(raw) }
-      const processes = draft.processes.map((p,i) => ({ id:`P${p.id}`, originalInputOrder:i, arrivalTime:numeric(p.arrival,`P${p.id} AT`,0), burstTime:numeric(p.burst,`P${p.id} BT`,1), ...(p.priority.trim() ? {priority:numeric(p.priority,`P${p.id} priority`,0)} : {}), ...(p.queue.trim() ? {queueLevel:numeric(p.queue,`P${p.id} queue`,1)} : {}) }))
-      const next = await compareAlgorithms(processes, selected.map(algorithm => ({ algorithm, json:configs[algorithm] ?? '' })), controller.signal)
-      if (!controller.signal.aborted) { setEntries(next); setDirty(false); setInspect(next.find(e=>e.result)?.algorithm ?? 'FCFS') }
-    } catch(e) { if (!controller.signal.aborted) setError(String(e)) } finally { if (active.current === controller) setBusy(false) }
-  }
-  const safeExport = (fn:()=>void | Promise<void>) => { void Promise.resolve().then(fn).catch(e=>setError(String(e))) }
-  return <><PageIntro eyebrow="STRATEGY DECK / CONTROLLED EXPERIMENT" title="MISSION PERFORMANCE COMPARISON" description="Compare CPU scheduling strategies and discover how each algorithm handles the same crew." />
-  <section className="panel training-panel"><h2>Shared comparison dataset</h2><p>All selected policies receive the same IDs, arrivals and bursts. Priority/queue metadata is retained in this editor; queue assignments apply only to queue-based policies. Every configuration is shown below.</p><div className="training-actions"><button className="button secondary" onClick={() => change({ ...structuredClone(calculator.draft), algorithm:'MLQ' })}>Use Current Calculator Dataset</button><button className="button secondary" onClick={() => change({ ...draftFromRequest(generatePracticeProblem({algorithm:'MLQ',difficulty:'medium',seed:crypto.randomUUID()})), algorithm:'MLQ' })}>Generate Random Dataset</button><button className="button secondary" onClick={() => change({ ...createCalculatorDraft(), algorithm:'MLQ' })}>Reset Dataset</button></div><label>Lecture example<select value={page} onChange={e=>setPage(e.target.value)}>{lectureInputExamples.map(e=><option key={e.page} value={e.page}>{e.label}</option>)}</select></label><button className="button secondary" onClick={()=>{ const e=lectureInputExamples.find(e=>String(e.page)===page)!; change({...draftFromRequest(e),algorithm:'MLQ'}); const config={...e.config,...(['NPP','PP','MLQ'].includes(e.config.algorithm)?{priorityDirection:'lower-first'}:{})}; setConfigs(previous=>({...previous,[e.config.algorithm]:JSON.stringify(config,null,2)})) }}>Load Lecture Example</button></section>
-  <ProcessEditor metadataMode draft={draft} errors={{}} onChange={change} />
-  <section className="panel training-panel"><h2>Policies and explicit configurations</h2><p>Select at least two. Configuration editors accept the engine’s documented JSON schema. No missing quantum or queue policy is filled in automatically. Context-switch overhead is excluded; no switch count is reported.</p><div className="comparison-configs">{algorithms.map(a=><details key={a.id} open={selected.includes(a.id)}><summary>{a.id} · {a.name}</summary><label className="training-checkbox"><input type="checkbox" checked={selected.includes(a.id)} onChange={e=>{invalidate();setSelected(e.target.checked?[...selected,a.id]:selected.filter(id=>id!==a.id))}} />Include {a.id}</label><label>Configuration for {a.id}<textarea rows={7} value={configs[a.id]??''} placeholder={`Enter ${a.id} configuration`} onChange={e=>{invalidate();setConfigs({...configs,[a.id]:e.target.value})}} /></label><button className="button secondary small" onClick={()=>{invalidate();const c=lectureInputExamples.find(e=>e.config.algorithm===a.id)!.config;setConfigs({...configs,[a.id]:JSON.stringify({...c,...(['NPP','PP','MLQ'].includes(a.id)?{priorityDirection:'lower-first'}:{})},null,2)})}}>Use {a.id} lecture configuration</button></details>)}</div><button className="button primary" disabled={busy||selected.length<2} onClick={()=>void run()}>{busy?'COMPARING…':'COMPARE ALGORITHMS'}</button>{error&&<p role="alert">{error}</p>}</section>
-  {dirty&&entries.length>0&&<p role="status" className="training-notice">Inputs or policies changed. Previous comparison is outdated; exports and inspection are disabled until comparison completes again.</p>}
-  {entries.map(e=>e.error&&<p role="alert" key={e.algorithm}>{e.algorithm}: {e.error}</p>)}
-  {results.length>0&&<div className={dirty?'comparison-stale':''}><section className="panel training-panel"><h2>SCHEDULING PERFORMANCE REPORT</h2><label>Optimization goal<select value={goal} onChange={e=>setGoal(e.target.value as ComparisonMetric)}>{comparisonMetrics.map(m=><option key={m[0]} value={m[0]}>{m[3]?'Maximize':'Minimize'} {m[1]}</option>)}</select></label><p>Best for this objective: {winners.join(', ')}. Different objectives can favor different algorithms; these results apply only to this workload and its configurations.</p><div className="training-table-scroll" tabIndex={0}><table className="training-table"><caption>Successful results from one shared dataset{dirty?' — outdated':''}</caption><thead><tr><th>Algorithm</th>{comparisonMetrics.map(m=><th scope="col" aria-sort={sort===m[0]?(reverse?'descending':'ascending'):'none'} key={m[0]} title={`${m[1]} measured in ${m[2]}`}><button onClick={()=>{setSort(m[0]);setReverse(sort===m[0]?!reverse:false)}}>{m[1]} {sort===m[0]?(reverse?'↓':'↑'):''}</button></th>)}<th>Busy</th><th>Idle</th></tr></thead><tbody>{[...results].sort((a,b)=>(reverse?-1:1)*(a.metrics[sort]-b.metrics[sort])).map(r=><tr key={r.algorithm} className={winners.includes(r.algorithm)?'comparison-winner':''} aria-selected={inspect===r.algorithm} onClick={()=>setInspect(r.algorithm)}><th><button onClick={()=>setInspect(r.algorithm)}>{r.algorithm}{winners.includes(r.algorithm)?' · goal best':''}</button></th>{comparisonMetrics.map(m=><td key={m[0]}>{r.metrics[m[0]].toFixed(4)}</td>)}<td>{r.metrics.totalBusyTime}</td><td>{r.metrics.totalIdleTime}</td></tr>)}</tbody></table></div><div className="training-actions"><button className="button secondary" disabled={dirty} onClick={()=>{const text=comparisonCsv(results);setCopy(text);void navigator.clipboard?.writeText(text).catch(()=>setError('Clipboard unavailable. Copy from the text field below.'))}}>Copy results</button><button className="button secondary" disabled={dirty} onClick={()=>downloadBlob(new Blob([comparisonCsv(results)],{type:'text/csv'}),'cpu-comparison.csv')}>Export comparison CSV</button><button className="button secondary" disabled={dirty} onClick={()=>safeExport(async()=>{const { downloadReport } = await import('../utils/reportExport');downloadReport(results)})}>DOWNLOAD COMPARISON REPORT (PDF)</button></div>{copy&&<textarea aria-label="Copyable comparison results" readOnly value={copy} rows={5}/>}</section>
-  <Suspense fallback={<p role="status">Loading performance charts…</p>}><PerformanceCharts results={results}/></Suspense><section className="panel training-panel"><h2>MISSION ANALYSIS</h2><ul>{comparisonInsights(results).map(text=><li key={text}>{text}</li>)}</ul><p>Only successful policies are ranked. Errors are excluded, not assigned invented scores.</p></section>
-  <section className="panel training-panel"><h2>EXECUTION TIMELINE COMPARISON</h2><p>All overview strips use the same 0–{Math.max(...results.map(r=>r.metrics.observationEndTime))} time domain. Hover intervals for exact timestamps; inspect one interactive chart at a time below.</p><div className="performance-chart-grid">{results.map(r=><article key={r.algorithm}><h3>{r.algorithm} · completes at {r.metrics.observationEndTime}</h3><ComparisonOverview result={r} domainEnd={Math.max(...results.map(r=>r.metrics.observationEndTime))}/><button className="button secondary" disabled={dirty} onClick={()=>setInspect(r.algorithm)}>Inspect {r.algorithm} timeline</button></article>)}</div></section>{!dirty&&<SchedulingGanttChart result={results.find(r=>r.algorithm===inspect)??results[0]}/>}
-  </div>}
-  </>
+const allAlgorithms = algorithms.map(a => a.id)
+const initialPolicies = () => Object.fromEntries(algorithms.map(a => [a.id, { ...createCalculatorDraft(), algorithm: a.id }])) as Record<AlgorithmId, CalculatorDraft>
+
+function usesPriority(json: string, queue?: string): boolean {
+  try {
+    const config = JSON.parse(json)
+    if (config?.algorithm === 'NPP' || config?.algorithm === 'PP') return true
+    const levels = config?.algorithm === 'MLQ' ? config.queues : config?.algorithm === 'MLFQ' ? config.levels : []
+    return Array.isArray(levels) && levels.some(q => (queue === undefined || config.algorithm !== 'MLQ' || q.level === Number(queue)) && ['NPP', 'PP'].includes(q.policy?.algorithm))
+  } catch { return false }
 }
 
+export function AlgorithmComparison({ calculator }: { calculator: CalculatorController }) {
+  const [draft, setDraft] = useState<CalculatorDraft>(() => ({ ...createCalculatorDraft(), algorithm: 'MLQ' }))
+  const [policies, setPolicies] = useState(initialPolicies)
+  const [overrides, setOverrides] = useState<Partial<Record<AlgorithmId, string>>>({})
+  const [selected, setSelected] = useState<AlgorithmId[]>(allAlgorithms)
+  const [mode, setMode] = useState<'all' | 'specific'>('all')
+  const [settingsFor, setSettingsFor] = useState<AlgorithmId | null>('RR')
+  const [entries, setEntries] = useState<ComparisonEntry[]>([])
+  const [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false)
+  const [errors, setErrors] = useState<FormErrors>({}), [error, setError] = useState('')
+  const [goal, setGoal] = useState<ComparisonMetric>('averageWaitingTime')
+  const [sort, setSort] = useState<ComparisonMetric>('averageWaitingTime'), [reverse, setReverse] = useState(false)
+  const [chartMetric, setChartMetric] = useState<ComparisonMetric | 'all'>('averageWaitingTime')
+  const [processId, setProcessId] = useState('P1'), [page, setPage] = useState('24'), [copy, setCopy] = useState('')
+  const active = useRef<AbortController | null>(null)
+  useEffect(() => () => active.current?.abort(), [])
+  const preparedPolicies = useMemo(() => Object.fromEntries(allAlgorithms.map(id => [id, prepareConfiguration(policies[id])])) as Record<AlgorithmId, ReturnType<typeof prepareConfiguration>>, [policies])
+  const configurations = allAlgorithms.map(algorithm => ({ algorithm, json: overrides[algorithm] ?? (preparedPolicies[algorithm].config ? JSON.stringify(preparedPolicies[algorithm].config, null, 2) : '') }))
+  const selectedConfigurations = configurations.filter(c => selected.includes(c.algorithm))
+  const showPriority = selectedConfigurations.some(c => usesPriority(c.json))
+  const showQueues = selected.some(id => id === 'MLQ' || id === 'MLFQ')
+  const results = useMemo(() => entries.flatMap(entry => entry.result ? [entry.result] : []), [entries])
+  const winners = comparisonWinners(results, goal)
+  const invalidate = () => { active.current?.abort(); setBusy(false); setDirty(true); setCopy(''); setError(''); setErrors({}) }
+  const change = (value: CalculatorDraft) => { invalidate(); setDraft(value) }
+  const select = (ids: AlgorithmId[]) => { invalidate(); setSelected(ids) }
+  const run = async () => {
+    active.current?.abort()
+    const input = prepareComparisonProcesses(draft, row => selectedConfigurations.some(c => usesPriority(c.json, row.queue)), showQueues)
+    const issues = { ...input.errors }
+    for (const id of selected) if (overrides[id] === undefined && !preparedPolicies[id].config) issues[`configuration.${id}`] = `${id}: ${Object.values(preparedPolicies[id].errors).join(' ')}`
+    setErrors(issues); setError(''); setCopy('')
+    if (Object.keys(issues).length || !input.processes) { setDirty(true); setError('Correct the highlighted inputs and settings before running the comparison.'); return }
+    const controller = new AbortController(); active.current = controller
+    setBusy(true); setDirty(entries.length > 0)
+    try {
+      const next = await compareAlgorithms(input.processes, selectedConfigurations, controller.signal)
+      if (!controller.signal.aborted) { setEntries(next); setDirty(false); setProcessId(next.find(e => e.result)?.result?.processes[0]?.id ?? 'P1') }
+    } catch (caught) { if (!controller.signal.aborted) { setError(caught instanceof Error ? caught.message : 'Comparison failed.'); setDirty(true) } }
+    finally { if (active.current === controller) { setBusy(false); active.current = null } }
+  }
+  const restoreForm = (id: AlgorithmId) => { invalidate(); setOverrides(previous => { const next = { ...previous }; delete next[id]; return next }) }
+  const safeExport = (fn: () => void | Promise<void>) => { void Promise.resolve().then(fn).catch(caught => setError(String(caught))) }
+  const currentProcess = results[0]?.processes.some(p => p.id === processId) ? processId : results[0]?.processes[0]?.id ?? ''
+  const jumpTo = (id: AlgorithmId) => document.getElementById(`comparison-result-${id}`)?.scrollIntoView({ block: 'start', behavior: 'instant' })
 
-
-
+  return <div className="comparison-workspace">
+    <PageIntro eyebrow="STRATEGY DECK / CONTROLLED EXPERIMENT" title="MISSION PERFORMANCE COMPARISON" description="Enter one workload, run the selected CPU policies, and compare every calculated result." />
+    <div className="comparison-run-bar" aria-label="Comparison quick actions"><a href="#comparison-inputs">Processes</a><a href="#comparison-settings">Settings</a>{results.length > 0 && <a href="#comparison-report">Results</a>}<button type="button" className="button primary" disabled={busy || selected.length < 2} onClick={() => void run()}>{busy ? 'RUNNING COMPARISON…' : selected.length === allAlgorithms.length ? 'RUN ALL ALGORITHMS' : 'RUN COMPARISON'}</button><span>{selected.length} / {allAlgorithms.length} selected</span></div>
+    <section className="panel training-panel"><h2>Shared comparison dataset</h2><p>Every selected algorithm receives its own copy of the same original IDs, arrival times and burst times. Priority values stay shared. Queue assignments apply to MLQ and to the initial MLFQ queue; choose levels configured in both when comparing both.</p>
+      <div className="training-actions">
+        <button className="button secondary" onClick={() => { change({ ...structuredClone(calculator.draft), algorithm: 'MLQ' }); setPolicies(previous => ({ ...previous, [calculator.draft.algorithm]: structuredClone(calculator.draft) })); setOverrides(previous => { const next = { ...previous }; delete next[calculator.draft.algorithm]; return next }) }}>Use Current Calculator Dataset</button>
+        <button className="button secondary" onClick={() => change({ ...draftFromRequest(generatePracticeProblem({ algorithm: 'PP', difficulty: 'medium', seed: crypto.randomUUID() })), algorithm: 'MLQ' })}>Generate Random Dataset</button>
+        <button className="button secondary" onClick={() => change({ ...createCalculatorDraft(), algorithm: 'MLQ' })}>Reset Dataset</button>
+      </div>
+      <label htmlFor="comparison-lecture">Lecture example</label><select id="comparison-lecture" value={page} onChange={event => setPage(event.target.value)}>{lectureInputExamples.map(example => <option key={example.page} value={example.page}>{example.label}</option>)}</select>
+      <button className="button secondary" onClick={() => { const example = lectureInputExamples.find(e => String(e.page) === page)!; change({ ...draftFromRequest(example), algorithm: 'MLQ' }); setPolicies(previous => ({ ...previous, [example.config.algorithm]: applyConfiguration(previous[example.config.algorithm], example.config) })); setOverrides(previous => { const next = { ...previous }; delete next[example.config.algorithm]; return next }) }}>Load Lecture Example</button>
+      <p>Examples load editable inputs, never precomputed answers. Whole-number CPU times are required.</p>
+    </section>
+    <section className="panel training-panel"><h2>Algorithms to compare</h2>
+      <div className="training-actions"><button className="button secondary" aria-pressed={mode === 'all'} onClick={() => { setMode('all'); select(allAlgorithms) }}>Compare All Algorithms</button><button className="button secondary" aria-pressed={mode === 'specific'} onClick={() => setMode('specific')}>Select Specific Algorithms</button><button className="button secondary small" onClick={() => select(allAlgorithms)}>Select all</button><button className="button secondary small" onClick={() => { setMode('specific'); select([]) }}>Deselect all</button></div>
+      {mode === 'specific' && <div className="comparison-policy-picker">{algorithms.map(algorithm => <label key={algorithm.id} className="training-checkbox"><input type="checkbox" checked={selected.includes(algorithm.id)} onChange={event => select(event.target.checked ? allAlgorithms.filter(id => id === algorithm.id || selected.includes(id)) : selected.filter(id => id !== algorithm.id))} />Include {algorithm.id}<span>{algorithm.name}</span></label>)}</div>}
+      <p>Select at least two. Changing algorithms preserves the shared process values and each policy's settings.</p>
+    </section>
+    <div id="comparison-inputs"><ProcessEditor metadataMode showPriority={showPriority} showQueues={showQueues} draft={draft} errors={errors} onChange={change} /></div>
+    <section id="comparison-settings" className="panel training-panel"><h2>Algorithm-specific settings</h2><p>Settings start with the calculator's explicit defaults. Open a policy to edit its existing controls. Only one settings form is open at a time.</p>
+      <div className="comparison-configs">{algorithms.filter(a => selected.includes(a.id)).map(algorithm => <details key={algorithm.id} open={settingsFor === algorithm.id}>
+        <summary onClick={event => { event.preventDefault(); setSettingsFor(current => current === algorithm.id ? null : algorithm.id) }}>{algorithm.id} · {algorithm.name}</summary>
+        {settingsFor === algorithm.id && <>
+          <fieldset className="comparison-settings-fieldset" disabled={overrides[algorithm.id] !== undefined}><SchedulingSettings draft={{ ...policies[algorithm.id], processes: draft.processes }} errors={preparedPolicies[algorithm.id].errors} onChange={value => { invalidate(); setPolicies(previous => ({ ...previous, [algorithm.id]: value })) }} /></fieldset>
+          <details><summary>Advanced JSON configuration for {algorithm.id}</summary><label>Configuration for {algorithm.id}<textarea rows={8} value={configurations.find(c => c.algorithm === algorithm.id)!.json} onChange={event => { invalidate(); setOverrides(previous => ({ ...previous, [algorithm.id]: event.target.value })) }} /></label></details>
+          {overrides[algorithm.id] !== undefined && <p className="training-notice">Advanced JSON overrides this policy's form settings. <button className="button secondary small" onClick={() => restoreForm(algorithm.id)}>Use {algorithm.id} form settings</button></p>}
+          <button className="button secondary small" onClick={() => { const example = lectureInputExamples.find(e => e.config.algorithm === algorithm.id)!; invalidate(); setPolicies(previous => ({ ...previous, [algorithm.id]: applyConfiguration(previous[algorithm.id], example.config) })); setOverrides(previous => { const next = { ...previous }; delete next[algorithm.id]; return next }) }}>Use {algorithm.id} lecture configuration</button>
+        </>}
+      </details>)}</div>
+      {Object.entries(errors).filter(([key]) => key.startsWith('configuration.')).map(([key, value]) => <p className="error-note" key={key}>{value}</p>)}
+      {error && <p role="alert" className="error-note">{error}</p>}
+      <p role="status" aria-label="Comparison status">{busy ? 'Running independent calculations on one shared workload.' : dirty && entries.length ? 'Previous comparison is outdated. Run again to update all results.' : entries.length ? `${results.length} of ${entries.length} selected algorithms calculated successfully.` : 'Ready to compare the selected algorithms.'}</p>
+    </section>
+    {dirty && entries.length > 0 && <p role="status" className="training-notice">Inputs or policies changed. Previous comparison is outdated; exports and playback are disabled until comparison completes again.</p>}
+    {entries.map(entry => entry.error && <p role="alert" className="training-notice error-note" key={entry.algorithm}>{entry.algorithm}: {entry.error}</p>)}
+    {results.length > 0 && <div className={dirty ? 'comparison-stale' : ''}>
+      <section id="comparison-report" className="panel training-panel"><h2>SCHEDULING PERFORMANCE REPORT</h2>
+        <p>AT means Arrival Time. Average TT is Average Turnaround Time (ATT / average TAT), not arrival time. CPU utilization = busy time / elapsed time × 100; throughput = completed processes / elapsed time. The observation begins at 0 and includes idle time; context-switch overhead is excluded.</p>
+        <label htmlFor="comparison-goal">Optimization goal</label><select id="comparison-goal" value={goal} onChange={event => setGoal(event.target.value as ComparisonMetric)}>{comparisonMetrics.map(([metric, label, , maximize]) => <option key={metric} value={metric}>{maximize ? 'Maximize' : 'Minimize'} {label}</option>)}</select>
+        <p>Best for this objective: {winners.join(', ')}. {winners.length === results.length && results.length > 1 ? 'All successful algorithms tie; there is no unique winner.' : 'Different objectives can favor different algorithms.'}</p>
+        <div className="training-table-scroll" tabIndex={0}><table className="training-table"><caption>Successful results from one shared dataset{dirty ? ' — outdated' : ''}</caption><thead><tr><th scope="col">Algorithm</th>{comparisonMetrics.map(([metric, label, unit, maximize]) => <th scope="col" aria-sort={sort === metric ? reverse ? 'descending' : 'ascending' : 'none'} key={metric}><button title={`${unit}; ${maximize ? 'higher' : 'lower'} is better`} onClick={() => { setSort(metric); setReverse(sort === metric ? !reverse : false) }}>{label} {sort === metric ? reverse ? '↓' : '↑' : ''}<small>{maximize ? 'Higher' : 'Lower'} is better</small></button></th>)}<th scope="col">Busy</th><th scope="col">Idle</th></tr></thead><tbody>{[...results].sort((a, b) => (reverse ? -1 : 1) * (a.metrics[sort] - b.metrics[sort])).map(result => <tr key={result.algorithm} className={winners.includes(result.algorithm) ? 'comparison-winner' : ''}>
+          <th scope="row"><button disabled={dirty} onClick={() => jumpTo(result.algorithm)}>{result.algorithm}{winners.includes(result.algorithm) ? ' · goal best' : ''}</button></th>{comparisonMetrics.map(([metric]) => <td key={metric} title={`Unrounded value: ${result.metrics[metric]}`}>{formatComparisonValue(result.metrics[metric])}</td>)}<td>{result.metrics.totalBusyTime}</td><td>{result.metrics.totalIdleTime}</td>
+        </tr>)}</tbody></table></div>
+        <div className="training-actions"><button className="button secondary" disabled={dirty} onClick={() => { const text = comparisonCsv(results); setCopy(text); void navigator.clipboard?.writeText(text).catch(() => setError('Clipboard unavailable. Copy from the text field below.')) }}>Copy results</button><button className="button secondary" disabled={dirty} onClick={() => safeExport(() => downloadBlob(new Blob([comparisonCsv(results)], { type: 'text/csv' }), 'cpu-comparison.csv'))}>Export comparison CSV</button><button className="button secondary" disabled={dirty} onClick={() => safeExport(async () => { const { downloadReport } = await import('../utils/reportExport'); downloadReport(results) })}>DOWNLOAD COMPARISON REPORT (PDF)</button></div>
+        {copy && <textarea aria-label="Copyable comparison results" readOnly value={copy} rows={5} />}
+      </section>
+      <section className="panel training-panel"><h2>Visual metric comparison</h2><label htmlFor="comparison-chart-metric">Metric to visualize</label><select id="comparison-chart-metric" value={chartMetric} onChange={event => setChartMetric(event.target.value as ComparisonMetric | 'all')}><option value="all">All metrics</option>{comparisonMetrics.map(([metric, label]) => <option key={metric} value={metric}>{label}</option>)}</select></section>
+      <Suspense fallback={<p role="status">Loading performance charts…</p>}><PerformanceCharts results={results} metric={chartMetric} /></Suspense>
+      <ComparisonAnalysis results={results} />
+      <PerProcessComparison results={results} selectedId={currentProcess} onSelect={setProcessId} />
+      <section className="panel training-panel"><h2>EXECUTION TIMELINE COMPARISON</h2><p>Each chart below uses its actual calculated execution slices and a proportional CPU scale. Every interval and repeated process block stays intact. MLFQ includes its combined CPU timeline and synchronized queue charts.</p><div className="training-actions">{results.map(result => <button className="button secondary small" key={result.algorithm} disabled={dirty} onClick={() => jumpTo(result.algorithm)}>Inspect {result.algorithm} timeline</button>)}</div></section>
+      {results.map(result => <article className="comparison-algorithm-result panel training-panel" id={`comparison-result-${result.algorithm}`} key={result.algorithm} aria-label={`${result.algorithm} calculated results`}>
+        <h2>{result.algorithm} — {algorithms.find(a => a.id === result.algorithm)?.name}</h2>
+        {dirty && <p className="training-notice">Previous calculation — outdated.</p>}
+        <dl className="comparison-result-metrics">{comparisonMetrics.map(([metric, label, unit]) => <div key={metric}><dt>{label}</dt><dd title={`Unrounded value: ${result.metrics[metric]}`}>{formatComparisonValue(result.metrics[metric])} <small>{unit}</small></dd></div>)}</dl>
+        <details><summary>Calculated configuration for {result.algorithm}</summary><pre>{JSON.stringify(result.config, null, 2)}</pre></details>
+        <SchedulingGanttChart result={result} outdated={dirty} />
+        <ComparisonProcessResults result={result} />
+        <details><summary>Average calculations for {result.algorithm}</summary>{comparisonMetrics.slice(0, 3).map(([metric, label]) => {
+          const key = metric === 'averageWaitingTime' ? 'waitingTime' : metric === 'averageTurnaroundTime' ? 'turnaroundTime' : 'responseTime'
+          return <p key={metric}>{label} = ({result.processes.map(p => p[key]).join(' + ')}) / {result.processes.length} = <span title={`Unrounded value: ${result.metrics[metric]}`}>{formatComparisonValue(result.metrics[metric])}</span></p>
+        })}</details>
+      </article>)}
+    </div>}
+  </div>
+}

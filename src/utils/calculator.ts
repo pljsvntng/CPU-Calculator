@@ -36,13 +36,15 @@ export function resizeQueues(queues: QueueDraft[], count: number, feedback: bool
   })
 }
 
-export function prepareRequest(draft: CalculatorDraft): { request: SchedulingRequest | null; errors: FormErrors } {
+function readNumber(value: string, minimum: number, key: string, label: string, errors: FormErrors) {
+  if (value.trim() === '') errors[key] = `${label} is required.`
+  else if (integerError(value, minimum)) errors[key] = `${label} must be ${minimum === 0 ? 'a non-negative' : 'a positive'} safe integer.`
+  return Number(value)
+}
+
+export function prepareConfiguration(draft: CalculatorDraft): { config: SchedulingConfig | null; errors: FormErrors } {
   const errors: FormErrors = {}
-  const number = (value: string, minimum: number, key: string, label: string) => {
-    if (value.trim() === '') errors[key] = `${label} is required.`
-    else if (integerError(value, minimum)) errors[key] = `${label} must be ${minimum === 0 ? 'a non-negative' : 'a positive'} safe integer.`
-    return Number(value)
-  }
+  const number = (value: string, minimum: number, key: string, label: string) => readNumber(value, minimum, key, label, errors)
   const policy = (queue: QueueDraft, key: string): QueuePolicy => queue.policy === 'RR'
     ? { algorithm: 'RR', quantum: number(queue.quantum, 1, `${key}.quantum`, 'Time quantum') }
     : { algorithm: queue.policy }
@@ -72,8 +74,16 @@ export function prepareRequest(draft: CalculatorDraft): { request: SchedulingReq
       }
       break
     }
-    default: return { request: null, errors: { configuration: 'Unsupported scheduling algorithm.' } }
+    default: return { config: null, errors: { configuration: 'Unsupported scheduling algorithm.' } }
   }
+  return { config: Object.keys(errors).length ? null : config, errors }
+}
+
+export function prepareRequest(draft: CalculatorDraft): { request: SchedulingRequest | null; errors: FormErrors } {
+  const prepared = prepareConfiguration(draft)
+  const errors: FormErrors = { ...prepared.errors }
+  const number = (value: string, minimum: number, key: string, label: string) => readNumber(value, minimum, key, label, errors)
+  const config = prepared.config
   if (!draft.processes.length) errors.processes = 'Add at least one process before starting a simulation.'
   if (draft.processes.length > MAX_CREW) errors.processes = `This input workspace supports up to ${MAX_CREW} processes.`
   const seen = new Set<number>()
@@ -94,11 +104,11 @@ export function prepareRequest(draft: CalculatorDraft): { request: SchedulingReq
       ...(priority === undefined ? {} : { priority }), ...(queueLevel === undefined ? {} : { queueLevel }),
     }
   })
-  if (!Object.keys(errors).length) {
+  if (config && !Object.keys(errors).length) {
     try { validateSchedulingInput(processes, config) }
     catch (error) { errors.configuration = error instanceof Error ? error.message : 'Invalid scheduler configuration.' }
   }
-  return { request: Object.keys(errors).length ? null : { processes, config }, errors }
+  return { request: !config || Object.keys(errors).length ? null : { processes, config }, errors }
 }
 
 export function draftFromRequest(request: SchedulingRequest, previous = createCalculatorDraft()): CalculatorDraft {

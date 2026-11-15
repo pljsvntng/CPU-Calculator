@@ -6,13 +6,16 @@ import { readMissions } from '../utils/simulationStorage'
 const click=(name:string)=>fireEvent.click(screen.getByRole('button',{name}))
 beforeEach(()=>{localStorage.clear();vi.stubGlobal('ResizeObserver',class{observe(){} unobserve(){} disconnect(){}})})
 afterEach(()=>vi.unstubAllGlobals())
-it('loads one shared lecture dataset, compares two real policies, and marks edits stale',async()=>{
+it('loads one shared lecture dataset, compares all eight real policies, and marks edits stale',async()=>{
   render(<MemoryRouter initialEntries={['/compare']}><App/></MemoryRouter>)
-  click('Load Lecture Example');click('COMPARE ALGORITHMS')
+  click('Load Lecture Example');click('RUN ALL ALGORITHMS')
   await waitFor(()=>expect(screen.getByRole('heading',{name:'SCHEDULING PERFORMANCE REPORT'})).toBeInTheDocument(),{timeout:10000})
   expect(screen.getByRole('table',{name:'Successful results from one shared dataset'})).toHaveTextContent('6.8000')
   expect(screen.getByRole('table',{name:'Successful results from one shared dataset'})).toHaveTextContent('5.2000')
+  await waitFor(()=>expect(screen.getAllByRole('region',{name:/ chart$/})).toHaveLength(1),{timeout:10000})
+  fireEvent.change(screen.getByLabelText('Metric to visualize'),{target:{value:'all'}})
   await waitFor(()=>expect(screen.getAllByRole('region',{name:/ chart$/})).toHaveLength(6),{timeout:10000})
+  expect(document.querySelectorAll('.scheduling-gantt-svg')).toHaveLength(8)
   fireEvent.change(screen.getByLabelText('P1 burst time'),{target:{value:'8'}})
   expect(screen.getByRole('button',{name:'Export comparison CSV'})).toBeDisabled()
 },30000)
