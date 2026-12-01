@@ -1,197 +1,135 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
 import App from '../App'
-import { algorithms } from '../data/algorithms'
-import { THEME_KEY } from '../utils/theme'
 
-function renderApp(path = '/') {
-  return render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
-}
-
-beforeEach(() => {
-  localStorage.clear()
-  // Existing theme-toggle checks begin from an explicit saved light preference.
-  localStorage.setItem(THEME_KEY, 'light')
-  document.documentElement.removeAttribute('data-theme')
-})
-
-describe('workspace navigation', () => {
-  it.each([
-    ['Dashboard', 'CPU SCHEDULING LAB'],
-    ['Calculator', 'CPU Scheduling Calculator'],
-    ['Compare Algorithms', 'MISSION PERFORMANCE COMPARISON'],
-    ['Learning Center', 'CREWMATE ACADEMY'],
-    ['Practice Mode', 'TRAINING MISSIONS'],
-    ['Saved Calculations', 'MISSION ARCHIVE'],
-    ['About', 'About CPU Scheduling Lab'],
-  ])('opens %s using the sidebar', async (link, heading) => {
+describe('The Skeld // Among Us CPU Dispatch', () => {
+  it('invalidates telemetry and comparison when process inputs change', async () => {
     const user = userEvent.setup()
-    renderApp()
-    const navigation = screen.getByRole('navigation', { name: 'Main navigation' })
-    await user.click(within(navigation).getByRole('link', { name: link }))
-    expect(screen.getByRole('heading', { name: heading, level: 1 })).toBeInTheDocument()
-    expect(within(navigation).getByRole('link', { name: link })).toHaveAttribute('aria-current', 'page')
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /EMERGENCY MEETING/i }))
+    fireEvent.change(screen.getByLabelText('P1 Burst Time'), { target: { value: '9' } })
+    expect(screen.queryByRole('region', { name: /All 8 Algorithms Comparison/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Task Telemetry and Gantt Chart' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /DISPATCH CPU/i }))
+    const telemetry = screen.getByRole('region', { name: 'Task Telemetry and Gantt Chart' })
+    expect(within(telemetry).getByText('4 CREW • TET 26')).toBeInTheDocument()
   })
 
-  it('offers recovery for an unknown route', () => {
-    renderApp('/missing-page')
-    expect(screen.getByRole('heading', { name: 'Page not found', level: 1 })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/')
-  })
-
-  it('closes the mobile drawer when its home brand is selected', async () => {
+  it('does not relabel a previous schedule when a room fails validation', async () => {
     const user = userEvent.setup()
-    renderApp('/calculator')
-    await user.click(screen.getByRole('button', { name: 'Open navigation' }))
-    const drawer = screen.getByRole('dialog', { name: 'Mobile navigation' })
-    await user.click(within(drawer).getByRole('link', { name: 'CPU Scheduling Lab home' }))
-    expect(drawer).not.toHaveAttribute('open')
-    expect(screen.getByRole('heading', { name: 'CPU SCHEDULING LAB', level: 1 })).toBeInTheDocument()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /Navigation.*Round Robin/i }))
+    fireEvent.change(screen.getByLabelText('TIME QUANTUM'), { target: { value: '0' } })
+    await user.click(screen.getByRole('button', { name: /Cafeteria.*FCFS/i }))
+    expect(screen.getByText('TASK TELEMETRY — FCFS')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Navigation.*Round Robin/i }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Quantum must be a positive integer')
+    expect(screen.queryByRole('region', { name: 'Task Telemetry and Gantt Chart' })).not.toBeInTheDocument()
   })
 
-  it('opens help and follows its learning link', async () => {
+  it('passes process priorities to configurable MLFQ priority policies and displays the actual initial queue', async () => {
     const user = userEvent.setup()
-    renderApp()
-    await user.click(screen.getByRole('button', { name: 'Open help' }))
-    const help = screen.getByRole('dialog', { name: 'Your scheduling workspace' })
-    expect(help).toBeVisible()
-    await user.click(within(help).getByRole('link', { name: 'Open Learning Center' }))
-    expect(screen.getByRole('heading', { name: 'CREWMATE ACADEMY', level: 1 })).toBeInTheDocument()
-    expect(help).not.toHaveAttribute('open')
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /Weapons.*MLFQ/i }))
+    expect(screen.getByLabelText('P3 Queue')).toHaveValue(1)
+    expect(screen.getByLabelText('P3 Queue')).toBeDisabled()
+    fireEvent.change(document.getElementById('mlfq-policy-1')!, { target: { value: 'NPP' } })
+    await user.click(screen.getByRole('button', { name: /DISPATCH CPU/i }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText('MLFQ QUEUE TRACKS')).toBeInTheDocument()
+    expect(screen.getByLabelText('P1 Priority')).toHaveValue(2)
   })
-})
 
-describe('theme preference', () => {
-  it('starts in spaceship dark mode when no preference has been saved', () => {
-    localStorage.clear()
-    renderApp()
-    expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
-    expect(screen.getByRole('button', { name: 'Switch to light theme' })).toBeInTheDocument()
-  })
-  it('toggles and persists the chosen theme across remounts', async () => {
+  it('uses the editable RR service demotion budget in MLFQ', async () => {
     const user = userEvent.setup()
-    const app = renderApp()
-    await user.click(screen.getByRole('button', { name: 'Switch to dark theme' }))
-    expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
-    expect(localStorage.getItem(THEME_KEY)).toBe('dark')
-    app.unmount()
-    renderApp('/learn')
-    expect(document.documentElement).toHaveAttribute('data-theme', 'dark')
-    await user.click(screen.getByRole('button', { name: 'Switch to light theme' }))
-    expect(document.documentElement).toHaveAttribute('data-theme', 'light')
+    const { container } = render(<App />)
+    await user.click(screen.getByRole('button', { name: /^Clear$/i }))
+    fireEvent.change(screen.getByLabelText('P1 Burst Time'), { target: { value: '8' } })
+    await user.click(screen.getByRole('button', { name: /Weapons.*MLFQ/i }))
+    fireEvent.change(document.getElementById('mlfq-demote-1')!, { target: { value: 'service' } })
+    fireEvent.change(document.getElementById('mlfq-budget-1')!, { target: { value: '3' } })
+    await user.click(screen.getByRole('button', { name: /DISPATCH CPU/i }))
+    const blocks = container.querySelectorAll('.skeld-gantt-block')
+    expect(blocks[0]).toHaveAttribute('title', 'P1 (0–2, burst 2)')
+    expect(blocks[1]).toHaveAttribute('title', 'P1 (2–3, burst 1)')
+    expect(blocks[1]).toHaveTextContent('Q1·RR')
+    expect(blocks[2]).toHaveTextContent('Q2·RR')
   })
-})
 
-describe('lecture algorithm library', { timeout: 15_000 }, () => {
-  it('selects each of the eight algorithms and links to its input configuration', async () => {
+  it('rejects invalid MLQ assignments instead of silently changing the comparison workload', async () => {
     const user = userEvent.setup()
-    renderApp('/learn')
-    for (const algorithm of algorithms) {
-      const option = screen.getByRole('button', { name: `${algorithm.id} ${algorithm.name}` })
-      await user.click(option)
-      expect(option).toHaveAttribute('aria-pressed', 'true')
-      expect(screen.getByRole('region', { name: 'Lesson and quiz workspace' })).toHaveFocus()
-      expect(screen.getByRole('heading', { name: algorithm.name, level: 2 })).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: `Configure ${algorithm.id} inputs` })).toHaveAttribute('href', `/calculator?algorithm=${algorithm.id}`)
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /Security.*MLQ/i }))
+    fireEvent.change(screen.getByLabelText('P1 Queue'), { target: { value: '8' } })
+    await user.click(screen.getByRole('button', { name: /EMERGENCY MEETING/i }))
+    expect(screen.getByRole('alert')).toHaveTextContent('P1: Queue must be between 1 and 2')
+    expect(screen.queryByText('EMERGENCY MEETING — ALL 8 ALGORITHMS RANKED')).not.toBeInTheDocument()
+  })
+
+  it('rejects blank queue priorities and invalidates telemetry after configuration edits', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: /Security.*MLQ/i }))
+    fireEvent.change(document.getElementById('mlq-prio-1')!, { target: { value: '' } })
+    expect(screen.queryByText('TASK TELEMETRY — MLQ')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /DISPATCH CPU/i }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Queue 1 priority must be a non-negative integer')
+  })
+
+  it('renders directly into the split-cockpit HUD with no login screen', () => {
+    render(<App />)
+
+    expect(screen.getByText('THE SKELD // CPU DISPATCH')).toBeInTheDocument()
+    expect(screen.getByText('CREWMATE MANIFEST')).toBeInTheDocument()
+    expect(screen.getByText('TASK TELEMETRY — FCFS')).toBeInTheDocument()
+    expect(screen.queryByText(/LOGIN/i)).not.toBeInTheDocument()
+  })
+
+  it('switches rooms, adds a crewmate, and runs Emergency Meeting comparison', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getByRole('button', { name: /Navigation.*Round Robin/i }))
+    expect(screen.getByLabelText('TIME QUANTUM')).toHaveValue(2)
+
+    await user.click(screen.getByRole('button', { name: /Add/i }))
+    expect(screen.getByLabelText('P5 Arrival Time')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /EMERGENCY MEETING/i }))
+    expect(screen.getByText('EMERGENCY MEETING — ALL 8 ALGORITHMS RANKED')).toBeInTheDocument()
+    expect(screen.getByText('👑 #1')).toBeInTheDocument()
+  })
+
+  it('renders separate Gantt columns when a process repeats across arrival boundaries', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<App />)
+
+    // Switch to SRTF (MedBay) and enter the exact 5-process notebook example
+    await user.click(screen.getByRole('button', { name: /MedBay.*SRTF/i }))
+    await user.click(screen.getByRole('button', { name: /Add/i }))
+
+    const inputs: [string, string][] = [
+      ['P1 Arrival Time', '5'], ['P1 Burst Time', '4'],
+      ['P2 Arrival Time', '7'], ['P2 Burst Time', '2'],
+      ['P3 Arrival Time', '0'], ['P3 Burst Time', '2'],
+      ['P4 Arrival Time', '2'], ['P4 Burst Time', '1'],
+      ['P5 Arrival Time', '8'], ['P5 Burst Time', '1'],
+    ]
+    for (const [label, value] of inputs) {
+      const field = screen.getByLabelText(label)
+      await user.clear(field)
+      await user.type(field, value)
     }
-  })
 
-  it('supports direct algorithm links and browser-style query navigation', () => {
-    renderApp('/learn?algorithm=MLFQ')
-    expect(screen.getByRole('heading', { name: 'Multilevel Feedback Queue', level: 2 })).toBeInTheDocument()
-  })
-})
+    await user.click(screen.getByRole('button', { name: /DISPATCH CPU/i }))
 
-describe('calculator input foundation', { timeout: 15_000 }, () => {
-  it('loads only example inputs and resets the process crew to a blank draft', async () => {
-    const user = userEvent.setup()
-    renderApp('/calculator')
-    await user.click(screen.getByRole('button', { name: 'LOAD EXAMPLE' }))
-    expect(screen.getAllByRole('button', { name: /Remove process P/ })).toHaveLength(5)
-    expect(screen.getByRole('spinbutton', { name: 'P1 burst time' })).toHaveValue(5)
-    expect(screen.getByRole('status', { name: 'Input source' })).toHaveTextContent('Sample mission inputs loaded')
-    expect(screen.getByText('No calculated results')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Start Simulation (Calculate CPU Schedule)' })).toBeEnabled()
-    await user.click(screen.getByRole('button', { name: 'RESET' }))
-    expect(screen.getAllByRole('button', { name: /Remove process P/ })).toHaveLength(1)
-    expect(screen.getByRole('spinbutton', { name: 'P1 arrival time' })).toHaveValue(null)
-    expect(screen.getByRole('spinbutton', { name: 'P1 burst time' })).toHaveValue(null)
-    expect(screen.getByRole('spinbutton', { name: 'P1 burst time' })).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByRole('status', { name: 'Input source' })).toHaveTextContent('Fresh process draft')
-  })
-
-  it('keeps remaining crewmate colors tied to their IDs after removing a process', async () => {
-    const user = userEvent.setup()
-    renderApp('/calculator')
-    await user.click(screen.getByRole('button', { name: 'LOAD EXAMPLE' }))
-    await user.click(screen.getByRole('button', { name: 'Remove process P1' }))
-    expect(screen.getByText('Blue').closest('[data-process-id]')).toHaveAttribute('data-process-id', '2')
-    expect(screen.getByText('Green').closest('[data-process-id]')).toHaveAttribute('data-process-id', '3')
-  })
-
-  it('enables queue assignments while leaving future visualizations explicitly upcoming', () => {
-    renderApp('/calculator?algorithm=MLQ')
-    expect(screen.getByRole('combobox', { name: 'P1 queue assignment' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Start Simulation (Calculate CPU Schedule)' })).toBeDisabled()
-    expect(screen.getByText('No calculated timeline')).toBeInTheDocument()
-    expect(screen.getByText('No calculation details yet')).toBeInTheDocument()
-    expect(screen.getByText('No calculated results')).toBeInTheDocument()
-  })
-  it('adds and removes rows and retains the draft during page navigation', async () => {
-    const user = userEvent.setup()
-    renderApp('/calculator')
-    expect(screen.getByRole('button', { name: 'Remove process P1' })).toBeEnabled()
-    await user.type(screen.getByRole('spinbutton', { name: 'P1 arrival time' }), '0')
-    await user.type(screen.getByRole('spinbutton', { name: 'P1 burst time' }), '7')
-    await user.click(screen.getByRole('button', { name: 'Add Crewmate (Add Process)' }))
-    expect(screen.getByRole('spinbutton', { name: 'P2 arrival time' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Remove process P2' }))
-    expect(screen.queryByRole('spinbutton', { name: 'P2 arrival time' })).not.toBeInTheDocument()
-    const nav = screen.getByRole('navigation', { name: 'Main navigation' })
-    await user.click(within(nav).getByRole('link', { name: 'Dashboard' }))
-    await user.click(within(nav).getByRole('link', { name: 'Calculator' }))
-    expect(screen.getByRole('spinbutton', { name: 'P1 burst time' })).toHaveValue(7)
-    expect(screen.getByRole('spinbutton', { name: 'P1 arrival time' })).toHaveValue(0)
-  })
-
-  it('shows conditional policy fields and validates invalid input', async () => {
-    const user = userEvent.setup()
-    renderApp('/calculator')
-    await user.selectOptions(screen.getByLabelText('Scheduling algorithm'), 'NPP')
-    expect(screen.getByRole('spinbutton', { name: 'P1 priority' })).toBeInTheDocument()
-    await user.type(screen.getByRole('spinbutton', { name: 'P1 burst time' }), '0')
-    expect(screen.getByRole('spinbutton', { name: 'P1 burst time' })).toHaveAttribute('aria-invalid', 'true')
-    expect(screen.getByText('Burst time must be a positive safe integer.')).toBeInTheDocument()
-    await user.selectOptions(screen.getByLabelText('Scheduling algorithm'), 'RR')
-    expect(screen.queryByRole('spinbutton', { name: 'P1 priority' })).not.toBeInTheDocument()
-    expect(screen.getByLabelText(/Time quantum/)).toBeInTheDocument()
-    await user.clear(screen.getByLabelText(/Time quantum/))
-    await user.type(screen.getByLabelText(/Time quantum/), '3')
-    expect(screen.getByLabelText(/Time quantum/)).toHaveValue(3)
-  })
-
-  it('does not expose results or an enabled calculate action for an incomplete draft', () => {
-    renderApp('/calculator?algorithm=RR')
-    expect(screen.getByLabelText('Scheduling algorithm')).toHaveValue('RR')
-    expect(screen.getByRole('button', { name: 'Start Simulation (Calculate CPU Schedule)' })).toBeDisabled()
-    expect(screen.getByText('No calculated timeline')).toBeInTheDocument()
-    expect(screen.getByText('No calculated results')).toBeInTheDocument()
-    expect(screen.getByText('No calculation details yet')).toBeInTheDocument()
-  })
-
-  it('retains an algorithm opened through a deep link when navigating away and back', async () => {
-    const user = userEvent.setup()
-    renderApp('/calculator?algorithm=RR')
-    const nav = screen.getByRole('navigation', { name: 'Main navigation' })
-    await user.click(within(nav).getByRole('link', { name: 'Dashboard' }))
-    await user.click(within(nav).getByRole('link', { name: 'Calculator' }))
-    expect(screen.getByLabelText('Scheduling algorithm')).toHaveValue('RR')
-    expect(screen.getByLabelText(/Time quantum/)).toBeInTheDocument()
+    const columns = Array.from(container.querySelectorAll('[data-gantt-column]')).map(
+      (el) => el.getAttribute('data-gantt-column'),
+    )
+    expect(columns).toEqual(['P3', 'P4', 'IDLE', 'P1', 'P1', 'P1', 'P5', 'P2'])
+    expect(screen.getAllByText('0.80')).toHaveLength(2)
+    expect(screen.getByText('2.80')).toBeInTheDocument()
+    expect(screen.getByText('↑ TET')).toBeInTheDocument()
   })
 })
-
-
-
-
