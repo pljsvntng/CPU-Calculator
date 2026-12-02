@@ -18,19 +18,22 @@ import {
 } from './data/shipStages'
 import { schedule } from './engine/scheduler'
 import type { AlgorithmId } from './types'
-import type { PriorityDirection, SchedulingProcess, SchedulingResult } from './types/scheduling'
+import type { PriorityDirection, SchedulingConfig, SchedulingProcess, SchedulingResult } from './types/scheduling'
 import { playShipSound } from './utils/soundEffects'
 
 function parseProcessesForAlgorithm(
   rows: ShipProcessRow[],
-  algorithm: AlgorithmId,
+  config: SchedulingConfig,
   maxQueueLevel: number,
 ): SchedulingProcess[] {
   if (rows.length === 0) {
     throw new Error('Add at least one crewmate process to run the schedule.')
   }
 
-  const needsPriority = algorithm === 'NPP' || algorithm === 'PP'
+  const algorithm = config.algorithm
+  const needsPriority = algorithm === 'NPP' || algorithm === 'PP' ||
+    (config.algorithm === 'MLQ' && config.queues.some((q) => q.policy.algorithm === 'NPP' || q.policy.algorithm === 'PP')) ||
+    (config.algorithm === 'MLFQ' && config.levels.some((q) => q.policy.algorithm === 'NPP' || q.policy.algorithm === 'PP'))
   const needsQueue = algorithm === 'MLQ'
 
   return rows.map((row, index) => {
@@ -50,27 +53,24 @@ function parseProcessesForAlgorithm(
       originalInputOrder: index,
     }
 
+    let process = base
     if (needsPriority) {
       const priority = Number(row.priority)
       if (row.priority.trim() === '' || !Number.isInteger(priority) || priority < 0) {
         throw new Error(`P${row.id}: Priority must be a non-negative integer.`)
       }
-      return { ...base, priority }
+      process = { ...base, priority }
     }
 
-    if (needsQueue || algorithm === 'MLFQ') {
-      const fallbackPriority = Number.isInteger(Number(row.priority)) && Number(row.priority) >= 0 ? Number(row.priority) : index + 1
-      if (needsQueue) {
-        const queueLevel = Number(row.queue)
-        if (row.queue.trim() === '' || !Number.isInteger(queueLevel) || queueLevel < 1 || queueLevel > maxQueueLevel) {
-          throw new Error(`P${row.id}: Queue must be between 1 and ${maxQueueLevel}.`)
-        }
-        return { ...base, queueLevel, priority: fallbackPriority }
+    if (needsQueue) {
+      const queueLevel = Number(row.queue)
+      if (row.queue.trim() === '' || !Number.isInteger(queueLevel) || queueLevel < 1 || queueLevel > maxQueueLevel) {
+        throw new Error(`P${row.id}: Queue must be between 1 and ${maxQueueLevel}.`)
       }
-      return { ...base, priority: fallbackPriority }
+      return { ...process, queueLevel }
     }
 
-    return base
+    return process
   })
 }
 
@@ -89,7 +89,7 @@ export default function App() {
   const [championshipRows, setChampionshipRows] = useState<ChampionshipRow[] | null>(null)
 
   const [result, setResult] = useState<SchedulingResult | null>(() => {
-    const procs = parseProcessesForAlgorithm(SAMPLE_PROCESSES, 'FCFS', DEFAULT_MLQ_QUEUES.length)
+    const procs = parseProcessesForAlgorithm(SAMPLE_PROCESSES, { algorithm: 'FCFS' }, DEFAULT_MLQ_QUEUES.length)
     return schedule(procs, { algorithm: 'FCFS' })
   })
 
@@ -112,7 +112,7 @@ export default function App() {
         mlfqLevels,
         mlfqPreemption,
       })
-      const procs = parseProcessesForAlgorithm(targetRows, targetAlgo, mlqQueues.length)
+      const procs = parseProcessesForAlgorithm(targetRows, config, mlqQueues.length)
       setResult(schedule(procs, config))
       setError(null)
     } catch (err) {
@@ -219,7 +219,7 @@ export default function App() {
           mlfqLevels,
           mlfqPreemption,
         })
-        const procs = parseProcessesForAlgorithm(rows, stage.id, mlqQueues.length)
+        const procs = parseProcessesForAlgorithm(rows, config, mlqQueues.length)
         return { stage, result: schedule(procs, config) }
       })
       setChampionshipRows(comparison)

@@ -4,6 +4,20 @@ import userEvent from '@testing-library/user-event'
 import App from '../App'
 
 describe('The Skeld // Among Us CPU Dispatch', () => {
+  it.each([
+    [/Security.*MLQ/i, 'mlq-policy-1'],
+    [/Weapons.*MLFQ/i, 'mlfq-policy-1'],
+  ] as const)('validates visible process priorities for %s queue policies', async (room, policyId) => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: room }))
+    fireEvent.change(document.getElementById(policyId)!, { target: { value: 'NPP' } })
+    fireEvent.change(screen.getByLabelText('P1 Priority'), { target: { value: '' } })
+    await user.click(screen.getByRole('button', { name: /DISPATCH CPU/i }))
+    expect(screen.getByRole('alert')).toHaveTextContent('P1: Priority must be a non-negative integer')
+    expect(screen.queryByRole('region', { name: 'Task Telemetry and Gantt Chart' })).not.toBeInTheDocument()
+  })
+
   it('invalidates telemetry and comparison when process inputs change', async () => {
     const user = userEvent.setup()
     render(<App />)
