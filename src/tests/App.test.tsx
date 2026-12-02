@@ -97,6 +97,9 @@ describe('The Skeld // Among Us CPU Dispatch', () => {
 
     await user.click(screen.getByRole('button', { name: /Security.*MLQ/i }))
     expect(screen.queryByText('PRIO')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /DISPATCH CPU/i }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText('TASK TELEMETRY — MLQ')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Add/i }))
     expect(screen.getByLabelText('P5 Arrival Time')).toBeInTheDocument()

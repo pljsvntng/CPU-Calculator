@@ -30,7 +30,7 @@ function parseProcessesForAlgorithm(
     throw new Error('Add at least one crewmate process to run the schedule.')
   }
 
-  const needsPriority = algorithm === 'NPP' || algorithm === 'PP' || algorithm === 'MLQ'
+  const needsPriority = algorithm === 'NPP' || algorithm === 'PP'
   const needsQueue = algorithm === 'MLQ'
 
   return rows.map((row, index) => {
@@ -230,7 +230,13 @@ export default function App() {
     }
   }
 
-  const showPriorityCol = activeStage.needsPriority
+  const mlqUsesPriority = mlqQueues.some((q) => q.policy === 'NPP' || q.policy === 'PP')
+  const mlfqUsesPriority = mlfqLevels.some((l) => l.policy === 'NPP' || l.policy === 'PP')
+  const showPriorityCol = Boolean(
+    activeStage.needsPriority ||
+      (activeStage.isMLQ && mlqUsesPriority) ||
+      (activeStage.isMLFQ && mlfqUsesPriority),
+  )
   const showQueueCol = activeStage.isMLQ || activeStage.isMLFQ
 
   return (
