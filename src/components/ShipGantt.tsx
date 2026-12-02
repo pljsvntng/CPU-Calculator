@@ -42,19 +42,62 @@ function activeProcessesAtTime(events: readonly SchedulingEvent[], time: number)
   return list
 }
 
+function queueProcessesAtTime(
+  events: readonly SchedulingEvent[],
+  time: number,
+  queueLevel: number,
+  seg: GanttSegment,
+  isRR: boolean,
+): string[] {
+  let latest: SchedulingEvent | undefined
+  for (const ev of events) {
+    if (ev.timestamp === time) {
+      latest = ev
+    } else if (ev.timestamp > time) {
+      break
+    }
+  }
+  if (!latest) return []
+
+  const list: string[] = []
+  const seen = new Set<string>()
+  const matchingQueues = isRR
+    ? latest.readyQueues
+    : latest.readyQueues.filter((q) => q.queueLevel === queueLevel)
+
+  for (const q of matchingQueues) {
+    for (const pid of q.processIds) {
+      if (!seen.has(pid)) {
+        seen.add(pid)
+        list.push(pid)
+      }
+    }
+  }
+
+  const runningInQueue = !seg.isIdle && (isRR || seg.queueLevel === queueLevel)
+  if (runningInQueue && seg.processId && !seen.has(seg.processId)) {
+    seen.add(seg.processId)
+    list.push(seg.processId)
+  }
+  return list
+}
+
 export function ShipGantt({ result, stage }: ShipGanttProps) {
   // Keep every segment as its own column so repeated/re-evaluated process slices
   // (e.g., P1 | P1 | P1 on arrival-recheck or quantum-expired) each get a distinct column.
   const segments: readonly GanttSegment[] = result.segments
-  const totalTime = result.metrics.observationEndTime || 1
+  const isRR = result.algorithm === 'RR'
   const isMultiQueue = result.algorithm === 'MLQ' || result.algorithm === 'MLFQ'
+  const showQueueTracks = isRR || isMultiQueue
   const queueLevels = isMultiQueue
     ? result.config.algorithm === 'MLQ'
       ? result.config.queues.map((q) => q.level)
       : result.config.algorithm === 'MLFQ'
         ? result.config.levels.map((l) => l.level)
         : []
-    : []
+    : isRR
+      ? [1]
+      : []
 
   const queueSublabel = (level?: number): string => {
     if (!level) return ''
@@ -181,32 +224,61 @@ export function ShipGantt({ result, stage }: ShipGanttProps) {
         </div>
       </div>
 
-      {/* Multi-Queue Timelines (MLQ / MLFQ only) */}
-      {isMultiQueue && queueLevels.length > 0 && (
+      {/* Queue Tracks (RR, MLQ, MLFQ) with per-tick process queues */}
+      {showQueueTracks && queueLevels.length > 0 && (
         <div className="skeld-mq-panel">
-          <div className="skeld-mq-title">{result.algorithm} QUEUE TRACKS</div>
+          <div className="skeld-mq-title">
+            {isRR && result.config.algorithm === 'RR'
+              ? `RR QUEUE TRACKS (Q=${result.config.quantum})`
+              : `${result.algorithm} QUEUE TRACKS`}
+          </div>
 
           <div className="skeld-mq-row">
             <div className="skeld-mq-label">
               <strong>CPU</strong>
               <span>Overall</span>
             </div>
-            <div className="skeld-mq-bar">
-              {segments.map((seg, idx) => {
-                const color = seg.isIdle ? null : getCrewColor(processNum(seg.processId))
-                return (
-                  <div
-                    key={`cpu-${idx}`}
-                    className={`skeld-mq-seg${seg.isIdle ? ' is-idle' : ''}`}
-                    style={{
-                      width: `${(seg.duration / totalTime) * 100}%`,
-                      backgroundColor: color ? color.value : undefined,
-                    }}
-                  >
-                    {seg.isIdle ? '—' : seg.processId}
-                  </div>
-                )
-              })}
+            <div className="skeld-mq-scroll">
+              <div className="skeld-mq-track">
+                {segments.map((seg, idx) => {
+                  const color = seg.isIdle ? null : getCrewColor(processNum(seg.processId))
+                  const isLast = idx === segments.length - 1
+                  const minWidthPx = Math.max(46, Math.min(120, seg.duration * 22))
+                  const tickProcesses = activeProcessesAtTime(result.events, seg.startTime)
+                  return (
+                    <div
+                      key={`cpu-${idx}`}
+                      className="skeld-mq-col"
+                      style={{ flexGrow: seg.duration, minWidth: `${minWidthPx}px` }}
+                    >
+                      <div
+                        className={`skeld-mq-seg${seg.isIdle ? ' is-idle' : ''}${idx === 0 ? ' is-first' : ''}${isLast ? ' is-last' : ''}`}
+                        style={{ backgroundColor: color ? color.value : undefined }}
+                      >
+                        {seg.isIdle ? '—' : seg.processId}
+                      </div>
+                      <div className="skeld-gantt-boundary-row">
+                        <div className="skeld-tick-col">
+                          <span className="skeld-tick-num">{seg.startTime}</span>
+                          {tickProcesses.length > 0 && (
+                            <div className="skeld-tick-queue">
+                              {tickProcesses.map((pid) => (
+                                <span key={pid}>{pid}</span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        {isLast && (
+                          <div className="skeld-tick-col skeld-tick-end">
+                            <span className="skeld-tick-num">{endTime}</span>
+                            <span className="skeld-tet-label">↑ TET</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
             </div>
           </div>
 
@@ -214,25 +286,64 @@ export function ShipGantt({ result, stage }: ShipGanttProps) {
             <div key={lvl} className="skeld-mq-row">
               <div className="skeld-mq-label">
                 <strong>Queue {lvl}</strong>
-                <span>{lvl === 1 ? 'High' : lvl === queueLevels.length ? 'Low' : 'Mid'}</span>
+                <span>
+                  {isRR && result.config.algorithm === 'RR'
+                    ? `RR (Q=${result.config.quantum})`
+                    : lvl === 1
+                      ? 'High'
+                      : lvl === queueLevels.length
+                        ? 'Low'
+                        : 'Mid'}
+                </span>
               </div>
-              <div className="skeld-mq-bar">
-                {segments.map((seg, bIdx) => {
-                  const activeHere = !seg.isIdle && seg.queueLevel === lvl
-                  const color = activeHere ? getCrewColor(processNum(seg.processId)) : null
-                  return (
-                    <div
-                      key={`q${lvl}-${bIdx}`}
-                      className={`skeld-mq-seg${activeHere ? '' : ' is-idle'}`}
-                      style={{
-                        width: `${(seg.duration / totalTime) * 100}%`,
-                        backgroundColor: color ? color.value : undefined,
-                      }}
-                    >
-                      {activeHere ? seg.processId : '—'}
-                    </div>
-                  )
-                })}
+              <div className="skeld-mq-scroll">
+                <div className="skeld-mq-track">
+                  {segments.map((seg, bIdx) => {
+                    const activeHere = !seg.isIdle && (isRR || seg.queueLevel === lvl)
+                    const color = activeHere ? getCrewColor(processNum(seg.processId)) : null
+                    const isLast = bIdx === segments.length - 1
+                    const minWidthPx = Math.max(46, Math.min(120, seg.duration * 22))
+                    const tickProcesses = queueProcessesAtTime(
+                      result.events,
+                      seg.startTime,
+                      lvl,
+                      seg,
+                      isRR,
+                    )
+                    return (
+                      <div
+                        key={`q${lvl}-${bIdx}`}
+                        className="skeld-mq-col"
+                        style={{ flexGrow: seg.duration, minWidth: `${minWidthPx}px` }}
+                      >
+                        <div
+                          className={`skeld-mq-seg${activeHere ? '' : ' is-idle'}${bIdx === 0 ? ' is-first' : ''}${isLast ? ' is-last' : ''}`}
+                          style={{ backgroundColor: color ? color.value : undefined }}
+                        >
+                          {activeHere ? seg.processId : '—'}
+                        </div>
+                        <div className="skeld-gantt-boundary-row">
+                          <div className="skeld-tick-col">
+                            <span className="skeld-tick-num">{seg.startTime}</span>
+                            {tickProcesses.length > 0 && (
+                              <div className="skeld-tick-queue">
+                                {tickProcesses.map((pid) => (
+                                  <span key={pid}>{pid}</span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          {isLast && (
+                            <div className="skeld-tick-col skeld-tick-end">
+                              <span className="skeld-tick-num">{endTime}</span>
+                              <span className="skeld-tet-label">↑ TET</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
             </div>
           ))}

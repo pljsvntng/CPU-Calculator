@@ -30,7 +30,7 @@ function parseProcessesForAlgorithm(
     throw new Error('Add at least one crewmate process to run the schedule.')
   }
 
-  const needsPriority = algorithm === 'NPP' || algorithm === 'PP' || algorithm === 'MLQ'
+  const needsPriority = algorithm === 'NPP' || algorithm === 'PP'
   const needsQueue = algorithm === 'MLQ'
 
   return rows.map((row, index) => {
@@ -50,23 +50,24 @@ function parseProcessesForAlgorithm(
       originalInputOrder: index,
     }
 
-    if (needsPriority || needsQueue) {
+    if (needsPriority) {
       const priority = Number(row.priority)
-      if (needsPriority && (row.priority.trim() === '' || !Number.isInteger(priority) || priority < 0)) {
+      if (row.priority.trim() === '' || !Number.isInteger(priority) || priority < 0) {
         throw new Error(`P${row.id}: Priority must be a non-negative integer.`)
       }
-      const queueLevel = Number(row.queue)
-      if (
-        needsQueue &&
-        (row.queue.trim() === '' || !Number.isInteger(queueLevel) || queueLevel < 1 || queueLevel > maxQueueLevel)
-      ) {
-        throw new Error(`P${row.id}: Queue must be between 1 and ${maxQueueLevel}.`)
+      return { ...base, priority }
+    }
+
+    if (needsQueue || algorithm === 'MLFQ') {
+      const fallbackPriority = Number.isInteger(Number(row.priority)) && Number(row.priority) >= 0 ? Number(row.priority) : index + 1
+      if (needsQueue) {
+        const queueLevel = Number(row.queue)
+        if (row.queue.trim() === '' || !Number.isInteger(queueLevel) || queueLevel < 1 || queueLevel > maxQueueLevel) {
+          throw new Error(`P${row.id}: Queue must be between 1 and ${maxQueueLevel}.`)
+        }
+        return { ...base, queueLevel, priority: fallbackPriority }
       }
-      return {
-        ...base,
-        ...(needsPriority ? { priority } : {}),
-        ...(needsQueue ? { queueLevel } : {}),
-      }
+      return { ...base, priority: fallbackPriority }
     }
 
     return base
@@ -219,7 +220,7 @@ export default function App() {
   }
 
   const showPriorityCol = activeStage.needsPriority
-  const showQueueCol = activeStage.isMLQ || activeStage.isMLFQ
+  const showQueueCol = Boolean(activeStage.isMLQ)
 
   return (
     <div className="skeld-viewport">

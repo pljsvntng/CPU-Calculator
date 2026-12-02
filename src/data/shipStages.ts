@@ -98,7 +98,6 @@ export const SHIP_STAGES: ShipStage[] = [
     modeLabel: 'Security • Fixed Queues',
     description: 'Partitions crewmates into permanent priority queues, each running its own scheduling policy.',
     crewProcessId: 6,
-    needsPriority: true,
     isMLQ: true,
   },
   {

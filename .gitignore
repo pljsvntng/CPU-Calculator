@@ -30,3 +30,6 @@ test-results
 *.njsproj
 *.sln
 *.sw?
+
+package.jpackage-lock.jsonson
+    

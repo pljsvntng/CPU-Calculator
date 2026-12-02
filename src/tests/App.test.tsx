@@ -19,6 +19,11 @@ describe('The Skeld // Among Us CPU Dispatch', () => {
 
     await user.click(screen.getByRole('button', { name: /Navigation.*Round Robin/i }))
     expect(screen.getByLabelText('TIME QUANTUM')).toHaveValue(2)
+    expect(screen.getByText('RR QUEUE TRACKS (Q=2)')).toBeInTheDocument()
+    expect(screen.getByText('Queue 1')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Security.*MLQ/i }))
+    expect(screen.queryByText('PRIO')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Add/i }))
     expect(screen.getByLabelText('P5 Arrival Time')).toBeInTheDocument()
