@@ -43,7 +43,7 @@ export function MLQConfigPanel({
             value={queues.length}
             onChange={(e) => onChangeCount(Number(e.target.value))}
           >
-            {[1, 2, 3, 4, 5, 6].map((n) => (
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
               <option key={n} value={n}>
                 {n} {n === 1 ? 'Queue' : 'Queues'}
               </option>
@@ -167,7 +167,7 @@ export function MLFQConfigPanel({
             value={levels.length}
             onChange={(e) => onChangeCount(Number(e.target.value))}
           >
-            {[2, 3, 4, 5, 6].map((n) => (
+            {[2, 3, 4, 5, 6, 7, 8].map((n) => (
               <option key={n} value={n}>
                 {n} Queues
               </option>
@@ -253,6 +253,19 @@ export function MLFQConfigPanel({
                   <option value="none">No automatic demotion</option>
                 </select>
               </div>
+              {!isLowest && lvl.policy === 'RR' && lvl.demotionKind === 'service' && (
+                <div className="ship-field">
+                  <label className="ship-label" htmlFor={`mlfq-budget-${lvl.level}`}>DEMOTION BUDGET</label>
+                  <input
+                    id={`mlfq-budget-${lvl.level}`}
+                    type="number"
+                    min={1}
+                    className="ship-input"
+                    value={lvl.serviceBudget}
+                    onChange={(e) => onChangeLevel(lvl.level, { serviceBudget: e.target.value })}
+                  />
+                </div>
+              )}
             </div>
           )
         })}

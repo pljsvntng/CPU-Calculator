@@ -30,7 +30,7 @@ function parseProcessesForAlgorithm(
     throw new Error('Add at least one crewmate process to run the schedule.')
   }
 
-  const needsPriority = algorithm === 'NPP' || algorithm === 'PP'
+  const needsPriority = algorithm === 'NPP' || algorithm === 'PP' || algorithm === 'MLQ'
   const needsQueue = algorithm === 'MLQ'
 
   return rows.map((row, index) => {
@@ -95,6 +95,13 @@ export default function App() {
 
   const activeStage = getShipStage(algorithm)
 
+  // Inputs are drafts: never present a previous run as the result of edited data.
+  const invalidateResults = () => {
+    setResult(null)
+    setChampionshipRows(null)
+    setError(null)
+  }
+
   const runSchedule = (targetAlgo: AlgorithmId = algorithm, targetRows: ShipProcessRow[] = rows) => {
     try {
       const config = buildShipConfig(targetAlgo, {
@@ -109,6 +116,7 @@ export default function App() {
       setResult(schedule(procs, config))
       setError(null)
     } catch (err) {
+      setResult(null)
       setError(err instanceof Error ? err.message : 'Unable to compute schedule.')
     }
   }
@@ -120,6 +128,8 @@ export default function App() {
   }
 
   const handleAddProcess = () => {
+    if (rows.length >= 20) return
+    invalidateResults()
     playShipSound('add', soundEnabled)
     const newRow: ShipProcessRow = {
       id: nextId,
@@ -133,11 +143,13 @@ export default function App() {
   }
 
   const handleRemoveProcess = (id: number) => {
+    invalidateResults()
     playShipSound('click', soundEnabled)
     setRows((prev) => prev.filter((row) => row.id !== id))
   }
 
   const handleGenerateSample = () => {
+    invalidateResults()
     playShipSound('add', soundEnabled)
     setRows(SAMPLE_PROCESSES)
     setNextId(5)
@@ -154,10 +166,12 @@ export default function App() {
   }
 
   const handleRowChange = (id: number, field: keyof Omit<ShipProcessRow, 'id'>, value: string) => {
+    invalidateResults()
     setRows((prev) => prev.map((row) => (row.id === id ? { ...row, [field]: value } : row)))
   }
 
   const handleMlqQueueCount = (count: number) => {
+    invalidateResults()
     setMlqQueues((prev) => {
       if (count <= prev.length) return prev.slice(0, count)
       const extra: MLQQueueConfigRow[] = []
@@ -169,6 +183,7 @@ export default function App() {
   }
 
   const handleMlfqLevelCount = (count: number) => {
+    invalidateResults()
     setMlfqLevels((prev) => {
       if (count <= prev.length) {
         return prev.slice(0, count).map((lvl, idx, arr) =>
@@ -204,23 +219,19 @@ export default function App() {
           mlfqLevels,
           mlfqPreemption,
         })
-        const normalizedRows = rows.map((r) => ({
-          ...r,
-          queue: String(Math.min(Math.max(1, Number(r.queue) || 1), mlqQueues.length)),
-          priority: r.priority.trim() === '' ? '1' : r.priority,
-        }))
-        const procs = parseProcessesForAlgorithm(normalizedRows, stage.id, mlqQueues.length)
+        const procs = parseProcessesForAlgorithm(rows, stage.id, mlqQueues.length)
         return { stage, result: schedule(procs, config) }
       })
       setChampionshipRows(comparison)
       setError(null)
     } catch (err) {
+      setChampionshipRows(null)
       setError(err instanceof Error ? err.message : 'Unable to compare all 8 algorithms.')
     }
   }
 
   const showPriorityCol = activeStage.needsPriority
-  const showQueueCol = Boolean(activeStage.isMLQ)
+  const showQueueCol = activeStage.isMLQ || activeStage.isMLFQ
 
   return (
     <div className="skeld-viewport">
@@ -306,7 +317,7 @@ export default function App() {
               </div>
 
               <div className="skeld-mini-actions">
-                <button type="button" className="skeld-chip-btn" onClick={handleAddProcess}>
+                <button type="button" className="skeld-chip-btn" onClick={handleAddProcess} disabled={rows.length >= 20}>
                   <Plus size={14} /> Add
                 </button>
                 <button type="button" className="skeld-chip-btn" onClick={handleGenerateSample}>
@@ -326,72 +337,74 @@ export default function App() {
               activeStage.id === 'PP' ||
               activeStage.isMLQ ||
               activeStage.isMLFQ) && (
-              <div className="skeld-policy-box">
-                {activeStage.needsQuantum && (
-                  <div className="ship-field">
-                    <label className="ship-label" htmlFor="rr-quantum-input">
-                      TIME QUANTUM
-                    </label>
-                    <input
-                      id="rr-quantum-input"
-                      type="number"
-                      min={1}
-                      step={1}
-                      className="ship-input"
-                      value={quantum}
-                      onChange={(e) => setQuantum(e.target.value)}
+                <div className="skeld-policy-box">
+                  {activeStage.needsQuantum && (
+                    <div className="ship-field">
+                      <label className="ship-label" htmlFor="rr-quantum-input">
+                        TIME QUANTUM
+                      </label>
+                      <input
+                        id="rr-quantum-input"
+                        type="number"
+                        min={1}
+                        step={1}
+                        className="ship-input"
+                        value={quantum}
+                        onChange={(e) => { invalidateResults(); setQuantum(e.target.value) }}
+                      />
+                    </div>
+                  )}
+
+                  {(activeStage.id === 'NPP' || activeStage.id === 'PP') && (
+                    <div className="ship-field">
+                      <label className="ship-label" htmlFor="priority-dir-select">
+                        PRIORITY RULE
+                      </label>
+                      <select
+                        id="priority-dir-select"
+                        className="ship-select"
+                        value={priorityDirection}
+                        onChange={(e) => { invalidateResults(); setPriorityDirection(e.target.value as PriorityDirection) }}
+                      >
+                        <option value="lower-first">Lower number = Higher priority (1 = High)</option>
+                        <option value="higher-first">Higher number = Higher priority</option>
+                      </select>
+                    </div>
+                  )}
+
+                  {activeStage.isMLQ && (
+                    <MLQConfigPanel
+                      queues={mlqQueues}
+                      priorityDirection={priorityDirection}
+                      interqueuePreemption={mlqPreemption}
+                      onChangeCount={handleMlqQueueCount}
+                      onChangePriorityDirection={(value) => { invalidateResults(); setPriorityDirection(value) }}
+                      onChangePreemption={(value) => { invalidateResults(); setMlqPreemption(value) }}
+                      onChangeQueue={(level, patch) => {
+                        invalidateResults()
+                        setMlqQueues((prev) =>
+                          prev.map((q) => (q.level === level ? { ...q, ...patch } : q)),
+                        )
+                      }}
                     />
-                  </div>
-                )}
+                  )}
 
-                {(activeStage.id === 'NPP' || activeStage.id === 'PP') && (
-                  <div className="ship-field">
-                    <label className="ship-label" htmlFor="priority-dir-select">
-                      PRIORITY RULE
-                    </label>
-                    <select
-                      id="priority-dir-select"
-                      className="ship-select"
-                      value={priorityDirection}
-                      onChange={(e) => setPriorityDirection(e.target.value as PriorityDirection)}
-                    >
-                      <option value="lower-first">Lower number = Higher priority (1 = High)</option>
-                      <option value="higher-first">Higher number = Higher priority</option>
-                    </select>
-                  </div>
-                )}
-
-                {activeStage.isMLQ && (
-                  <MLQConfigPanel
-                    queues={mlqQueues}
-                    priorityDirection={priorityDirection}
-                    interqueuePreemption={mlqPreemption}
-                    onChangeCount={handleMlqQueueCount}
-                    onChangePriorityDirection={setPriorityDirection}
-                    onChangePreemption={setMlqPreemption}
-                    onChangeQueue={(level, patch) =>
-                      setMlqQueues((prev) =>
-                        prev.map((q) => (q.level === level ? { ...q, ...patch } : q)),
-                      )
-                    }
-                  />
-                )}
-
-                {activeStage.isMLFQ && (
-                  <MLFQConfigPanel
-                    levels={mlfqLevels}
-                    interqueuePreemption={mlfqPreemption}
-                    onChangeCount={handleMlfqLevelCount}
-                    onChangePreemption={setMlfqPreemption}
-                    onChangeLevel={(level, patch) =>
-                      setMlfqLevels((prev) =>
-                        prev.map((lvl) => (lvl.level === level ? { ...lvl, ...patch } : lvl)),
-                      )
-                    }
-                  />
-                )}
-              </div>
-            )}
+                  {activeStage.isMLFQ && (
+                    <MLFQConfigPanel
+                      levels={mlfqLevels}
+                      interqueuePreemption={mlfqPreemption}
+                      onChangeCount={handleMlfqLevelCount}
+                      onChangePreemption={(value) => { invalidateResults(); setMlfqPreemption(value) }}
+                      onChangeLevel={(level, patch) => {
+                        invalidateResults()
+                        setMlfqLevels((prev) =>
+                          prev.map((lvl) => (lvl.level === level ? { ...lvl, ...patch } : lvl)),
+                        )
+                      }}
+                    />
+                  )}
+                </div>
+              )}
 
             <div className="skeld-table-wrap">
               <table className="skeld-table">
@@ -447,7 +460,7 @@ export default function App() {
                             step={1}
                             className="skeld-num-input"
                             aria-label={`P${row.id} Queue`}
-                            value={row.queue}
+                            value={activeStage.isMLFQ ? '1' : row.queue}
                             disabled={activeStage.isMLFQ}
                             title={activeStage.isMLFQ ? 'MLFQ starts all crewmates in Queue 1' : undefined}
                             onChange={(e) => handleRowChange(row.id, 'queue', e.target.value)}

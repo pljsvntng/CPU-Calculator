@@ -182,7 +182,7 @@ export function buildShipConfig(
   if (algorithm === 'MLQ') {
     const queues = options.mlqQueues.map((q) => {
       const priority = Number(q.priority)
-      if (!Number.isInteger(priority) || priority < 0) throw new Error(`Queue ${q.level} priority must be a non-negative integer.`)
+      if (q.priority.trim() === '' || !Number.isInteger(priority) || priority < 0) throw new Error(`Queue ${q.level} priority must be a non-negative integer.`)
       if (q.policy === 'RR') {
         const quantum = Number(q.quantum)
         if (!Number.isInteger(quantum) || quantum < 1) throw new Error(`Queue ${q.level} quantum must be a positive integer.`)
@@ -219,7 +219,8 @@ export function buildShipConfig(
           demotion = { kind: 'service', budget }
         } else if (lvl.demotionKind === 'quantum' && lvl.policy !== 'RR') {
           const budget = Number(lvl.serviceBudget)
-          demotion = { kind: 'service', budget: Number.isInteger(budget) && budget >= 1 ? budget : 2 }
+          if (!Number.isInteger(budget) || budget < 1) throw new Error(`Queue ${lvl.level} demotion duration must be a positive integer.`)
+          demotion = { kind: 'service', budget }
         } else {
           demotion = { kind: 'none' }
         }
